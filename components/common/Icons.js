@@ -33,5 +33,6 @@ export const IconMore = (p) => (<Svg {...p}><circle cx="12" cy="5" r="1.2" /><ci
 export const IconPin = (p) => (<Svg {...p}><path d="M12 17v5M9 3h6l-1 7 3 3v2H7v-2l3-3Z" /></Svg>);
 export const IconFile = (p) => (<Svg {...p}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /></Svg>);
 export const IconChat = (p) => (<Svg {...p}><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></Svg>);
+export const IconSmile = (p) => (<Svg {...p}><circle cx="12" cy="12" r="10" /><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" /></Svg>);
 export const IconCheck = (p) => (<Svg {...p}><path d="m5 12 5 5L20 7" /></Svg>);
 export const IconCheckDouble = (p) => (<Svg {...p} viewBox="0 0 28 24"><path d="m2 12 5 5L17 7" /><path d="m11 16 1 1L22 7" /></Svg>);

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { IconBack, IconChat, IconPaperclip, IconSend } from "../common/Icons";
+import { IconBack, IconChat, IconPaperclip, IconSend, IconSmile } from "../common/Icons";
+import EmojiPicker from "./EmojiPicker";
 import MessageBubble from "./MessageBubble";
 import MessagesSkeleton from "./MessagesSkeleton";
 import MessageReceiptModal from "./MessageReceiptModal";
@@ -33,6 +34,7 @@ const [uploadProgress, setUploadProgress] = useState(null);
 const [sending, setSending] = useState(false);
 const [predictions, setPredictions] = useState([]);
 const [smartReplies, setSmartReplies] = useState([]);
+const [showEmoji, setShowEmoji] = useState(false);
 const scrollRef = useRef(null);
 const fileInputRef = useRef(null);
 const textareaRef = useRef(null);
@@ -47,6 +49,7 @@ setPendingFile(null);
 setPredictions([]);
 setSmartReplies([]);
 setReceiptMessageId(null);
+setShowEmoji(false);
 lastIncomingIdRef.current = null;
 stickToBottomRef.current = true;
 }, [activeChat?.roomId]);
@@ -115,6 +118,34 @@ setPredictions([]);
 function useSmartReply(text) {
 setDraft(text);
 setSmartReplies([]);
+}
+function insertEmoji(emoji) {
+const el = textareaRef.current;
+const start = el ? el.selectionStart : draft.length;
+const end = el ? el.selectionEnd : draft.length;
+const next = draft.slice(0, start) + emoji + draft.slice(end);
+handleDraftChange(next);
+const caret = start + emoji.length;
+requestAnimationFrame(() => {
+if (textareaRef.current) textareaRef.current.setSelectionRange(caret, caret);
+});
+}
+function toggleEmoji() {
+const touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+const opening = !showEmoji;
+setShowEmoji(opening);
+// Phones: swap keyboard for the picker. Desktop: keep typing focus.
+if (touch && opening) textareaRef.current?.blur();
+else textareaRef.current?.focus();
+}
+// Images pasted into the box (screenshots, copied pictures, keyboard
+// stickers that arrive as a paste) become an attachment.
+function handlePaste(event) {
+const file = Array.from(event.clipboardData?.files || []).find((item) => item.type.startsWith("image/"));
+if (file) {
+event.preventDefault();
+setPendingFile(file);
+}
 }
 function handleFilePick(event) {
 const file = event.target.files?.[0];
@@ -237,6 +268,7 @@ onShowReceipts={activeChat.chatType === "group" ? (msg) => setReceiptMessageId(m
 )}
 </div>
 )}
+{showEmoji && <EmojiPicker onPick={insertEmoji} />}
 <form className="message-input-row" onSubmit={handleSend}>
 <input ref={fileInputRef} type="file" hidden onChange={handleFilePick} />
 <button
@@ -248,13 +280,28 @@ aria-label="Attach file"
 >
 <IconPaperclip size={20} />
 </button>
+<button
+type="button"
+className={`attach-btn ${showEmoji ? "active" : ""}`}
+onClick={toggleEmoji}
+title="Emoji"
+aria-label="Emoji"
+aria-expanded={showEmoji}
+>
+<IconSmile size={20} />
+</button>
 <textarea
 ref={textareaRef}
 rows={1}
 placeholder={pendingFile ? "Add a caption (optional)" : "Type a message"}
 value={draft}
 onChange={(event) => handleDraftChange(event.target.value)}
+onPaste={handlePaste}
 onKeyDown={(event) => {
+if (event.key === "Escape" && showEmoji) {
+setShowEmoji(false);
+return;
+}
 if (event.key === "Enter" && !event.shiftKey) {
 event.preventDefault();
 handleSend(event);

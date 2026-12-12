@@ -16,7 +16,7 @@ only the canvas/panel/text surfaces switch between dark and light. */
 --border: var(--line);
 --text: #e7ece9;
 --text-muted: #93a29c;
---danger: #e2604a;
+--danger: #ee7a65;
 --danger-bg: #3a1f1a;
 --success: #6fbf94;
 --success-bg: #172b21;
@@ -33,14 +33,20 @@ only the canvas/panel/text surfaces switch between dark and light. */
 --sidebar-input-bg: rgba(255, 255, 255, 0.06);
 --sidebar-input-border: rgba(255, 255, 255, 0.15);
 --sidebar-error: #e79b8a;
---bubble-mine: #b0701c;
+--bubble-mine: #c98a2c;
+--bubble-mine-text: #14232b;
+--tick-read: #0a4a6e;
+--accent-fill: #c98a2c;
+--accent-fill-hover: #dba454;
+--on-accent: #14232b;
+--online: #4caf7d;
 --safe-top: env(safe-area-inset-top, 0px);
 --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 [data-theme="light"] {
 --canvas: #eef2f1;
 --panel: #ffffff;
---accent-deep: #a66b1e;
+--accent-deep: #94590f;
 --line: #dce3e0;
 --border: var(--line);
 --text: #16221f;
@@ -49,7 +55,7 @@ only the canvas/panel/text surfaces switch between dark and light. */
 --danger-bg: #fbe9e4;
 --success: #3a6b53;
 --success-bg: #e9f2ea;
---warning: #9a6a1c;
+--warning: #8a5c14;
 --warning-bg: #fdf1de;
 --sidebar-bg: #ffffff;
 --sidebar-text: #16221f;
@@ -61,7 +67,13 @@ only the canvas/panel/text surfaces switch between dark and light. */
 --sidebar-input-bg: #f1f4f3;
 --sidebar-input-border: #dce3e0;
 --sidebar-error: #b3432f;
---bubble-mine: #a8691b;
+--bubble-mine: #9a5f14;
+--bubble-mine-text: #ffffff;
+--tick-read: #cdeeff;
+--accent-fill: #9a5f14;
+--accent-fill-hover: #7d4c0d;
+--on-accent: #ffffff;
+--online: #1f7a4d;
 }
 * {
 box-sizing: border-box;
@@ -1276,4 +1288,111 @@ animation: none !important;
 /* When the trial banner already clears the notch, the header must not add it twice. */
 .trial-banner ~ .chat-main .chat-header {
 padding-top: 10px;
+}
+
+/* =====================================================================
+Colour contrast pass (WCAG AA 4.5:1 for text in both themes)
+- Filled amber surfaces use --accent-fill / --on-accent, so text on them is
+dark navy in the dark theme and white on a deeper amber in the light theme.
+===================================================================== */
+::placeholder {
+color: var(--text-muted);
+opacity: 1;
+}
+.btn-primary,
+.send-btn,
+.search-go,
+.unread-badge,
+.avatar {
+background: var(--accent-fill);
+color: var(--on-accent);
+}
+.btn-primary:hover,
+.send-btn:hover:not(:disabled) {
+background: var(--accent-fill-hover);
+}
+.message-row.mine .bubble {
+background: var(--bubble-mine);
+color: var(--bubble-mine-text);
+}
+.message-row.mine .bubble .timestamp {
+opacity: 0.85;
+}
+.message-ticks.read {
+color: var(--tick-read);
+opacity: 1;
+}
+.pinned-tag {
+color: var(--accent-deep);
+}
+.subtitle.is-online,
+.last-seen-text.is-online,
+.chat-header .subtitle.is-online {
+color: var(--online) !important;
+}
+.toast {
+color: #fff;
+}
+.toast-error {
+background: #b3432f;
+}
+.toast-success {
+background: #2f7d57;
+}
+.sidebar-tabs button.active {
+border-bottom-color: var(--accent-deep);
+}
+/* ---------- Emoji picker ---------- */
+.attach-btn.active {
+color: var(--accent-deep);
+border-color: var(--accent);
+}
+.emoji-panel {
+flex-shrink: 0;
+background: var(--panel);
+border-top: 1px solid var(--line);
+}
+.emoji-tabs {
+display: flex;
+gap: 2px;
+padding: 6px 10px 0;
+overflow-x: auto;
+border-bottom: 1px solid var(--line);
+}
+.emoji-tabs button {
+flex: 1;
+min-width: 44px;
+height: 40px;
+background: transparent;
+border: none;
+border-bottom: 2px solid transparent;
+font-size: 1.2rem;
+}
+.emoji-tabs button.active {
+border-bottom-color: var(--accent-deep);
+}
+.emoji-grid {
+display: grid;
+grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+gap: 2px;
+padding: 8px 10px calc(8px + var(--safe-bottom));
+height: 220px;
+overflow-y: auto;
+-webkit-overflow-scrolling: touch;
+}
+.emoji-btn {
+height: 42px;
+background: transparent;
+border: none;
+border-radius: 8px;
+font-size: 1.5rem;
+line-height: 1;
+font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.emoji-btn:hover,
+.emoji-btn:active {
+background: var(--line);
+}
+.emoji-panel + .message-input-row {
+padding-bottom: 10px;
 }

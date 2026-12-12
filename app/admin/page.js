@@ -74,14 +74,14 @@ return (
 <div className="sidebar-tabs" style={{ padding: 0, marginBottom: 12 }}>
 <button
 className={tab === "pending" ? "active" : ""}
-style={{ color: tab === "pending" ? "var(--ink)" : "var(--text-muted)" }}
+style={{ color: tab === "pending" ? "var(--text)" : "var(--text-muted)" }}
 onClick={() => setTab("pending")}
 >
 Pending approvals
 </button>
 <button
 className={tab === "all" ? "active" : ""}
-style={{ color: tab === "all" ? "var(--ink)" : "var(--text-muted)" }}
+style={{ color: tab === "all" ? "var(--text)" : "var(--text-muted)" }}
 onClick={() => setTab("all")}
 >
 All users

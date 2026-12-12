@@ -1,17 +1,14 @@
 # Fix: Mobile Keyboard/Viewport Behavior
-
 Both symptoms you screenshotted - the message box hidden behind the
 keyboard, and the contact name disappearing when scrolling - trace back to
-the same root cause: `100vh` does not reliably track the _actual_ visible
+the same root cause: `100vh` does not reliably track the *actual* visible
 viewport on mobile. It's based on the largest possible viewport (address
 bar collapsed), so whenever the address bar is showing or the on-screen
 keyboard is open, a `100vh` container is taller than what's actually
 visible on screen.
-
 ## Two-part fix
-
 **1. `interactive-widget=resizes-content` (`app/layout.js`)**
-Chrome on Android defaults to _overlaying_ the keyboard on top of the page
+Chrome on Android defaults to *overlaying* the keyboard on top of the page
 without resizing the layout viewport - so nothing sized with `vh` shrinks
 when the keyboard opens, and the input box ends up underneath it. This
 viewport meta setting forces the classic/expected behavior: the visible
@@ -32,25 +29,21 @@ outer page itself became scrollable and dragged the header out of view
 along with the messages. With `.chat-shell` now correctly sized to the real
 viewport at all times, only the intended inner region (`.messages-scroll`)
 scrolls.
-
 ## Defensive additions (belt-and-suspenders, not the core fix)
-
 - `.chat-header { position: sticky; top: 0; }` - pinned regardless
 - `flex-shrink: 0` added to `.chat-header`, `.trial-banner`, and
-  `.message-input-row` - so none of them can get squeezed to nothing by the
-  surrounding flex column under any circumstance
+`.message-input-row` - so none of them can get squeezed to nothing by the
+surrounding flex column under any circumstance
 - `-webkit-overflow-scrolling: touch` on the two scrollable regions
-  (messages, sidebar list) for smoother iOS momentum scrolling
-
+(messages, sidebar list) for smoother iOS momentum scrolling
 ## What I verified
-
 - Clean `next build`
 - Confirmed in the raw served HTML: the viewport meta tag now reads
-  `interactive-widget=resizes-content`
+`interactive-widget=resizes-content`
 - Confirmed in the compiled CSS: `.chat-shell` carries both the `100vh`
-  fallback and the `100dvh` override; `.chat-header` is `position: sticky`
-  with the `-webkit-` prefix included automatically
+fallback and the `100dvh` override; `.chat-header` is `position: sticky`
+with the `-webkit-` prefix included automatically
 - I have no real mobile device or touchscreen emulation in this sandbox, so
-  I could not reproduce your exact scenario (Android Chrome, keyboard open,
-  scrolling a long conversation) to confirm visually - please retest both
-  scenarios from your screenshots and let me know
+I could not reproduce your exact scenario (Android Chrome, keyboard open,
+scrolling a long conversation) to confirm visually - please retest both
+scenarios from your screenshots and let me know
