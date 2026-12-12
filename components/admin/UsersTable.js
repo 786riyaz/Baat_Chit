@@ -11,33 +11,22 @@ if (users.length === 0) {
 return <div className="sidebar-empty" style={{ color: "var(--text-muted)" }}>No users found.</div>;
 }
 return (
-<div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+<div className="user-list">
 {users.map((targetUser) => (
-<div
-key={targetUser._id}
-style={{
-display: "flex",
-alignItems: "center",
-justifyContent: "space-between",
-padding: "10px 14px",
-background: "var(--panel)",
-border: "1px solid var(--border)",
-borderRadius: 10
-}}
->
-<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+<div key={targetUser._id} className="user-row">
+<div className="user-row-main">
 <Avatar name={targetUser.name} photo={targetUser.profilePhoto} />
-<div>
-<div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{targetUser.name}</div>
-<div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+<div className="user-row-info">
+<div className="user-row-name">{targetUser.name}</div>
+<div className="user-row-meta">
 {targetUser.email} - {targetUser.phone}
 </div>
-<div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+<div className="user-row-meta">
 Trial: {targetUser.trialMessageCount}/{targetUser.trialMessageLimit}
 </div>
 </div>
 </div>
-<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+<div className="user-row-side">
 {targetUser.role === "admin" ? (
 <span className="trial-pill approved">Admin</span>
 ) : (
@@ -46,7 +35,7 @@ Trial: {targetUser.trialMessageCount}/{targetUser.trialMessageLimit}
 </span>
 )}
 {targetUser.role !== "admin" && (
-<div style={{ display: "flex", gap: 4 }}>
+<div className="user-row-actions">
 {targetUser.approvalStatus !== "approved" && (
 <button className="btn btn-secondary" onClick={() => onApprove(targetUser._id)}>Approve</button>
 )}

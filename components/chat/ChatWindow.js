@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { IconBack, IconChat, IconPaperclip, IconSend, IconSmile } from "../common/Icons";
 import EmojiPicker from "./EmojiPicker";
 import MessageBubble from "./MessageBubble";
@@ -7,7 +7,7 @@ import MessagesSkeleton from "./MessagesSkeleton";
 import MessageReceiptModal from "./MessageReceiptModal";
 import Avatar from "../common/Avatar";
 import { api } from "../../services/api";
-import { formatLastSeen } from "../../utils/time";
+import { dayKey, formatDayLabel, formatLastSeen } from "../../utils/time";
 const PREDICT_DEBOUNCE_MS = 900;
 function lastSeenLabel(user) {
 if (!user) return "";
@@ -216,20 +216,26 @@ return (
 const senderId = String(message.sender?._id || message.sender);
 const previous = messages[index - 1];
 const previousSenderId = previous ? String(previous.sender?._id || previous.sender) : null;
+const newDay = !previous || dayKey(previous.createdAt) !== dayKey(message.createdAt);
 const isGrouped = Boolean(
 previous &&
+!newDay &&
 previousSenderId === senderId &&
 new Date(message.createdAt) - new Date(previous.createdAt) < 5 * 60 * 1000
 );
 return (
+<Fragment key={message._id}>
+{newDay && (
+<div className="date-sep"><span>{formatDayLabel(message.createdAt)}</span></div>
+)}
 <MessageBubble
-key={message._id}
 message={message}
 isMine={senderId === String(user.id)}
 showSenderName={activeChat.chatType === "group"}
 grouped={isGrouped}
 onShowReceipts={activeChat.chatType === "group" ? (msg) => setReceiptMessageId(msg._id) : undefined}
 />
+</Fragment>
 );
 })}
 </>

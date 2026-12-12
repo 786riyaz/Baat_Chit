@@ -10,11 +10,11 @@ archivedMessages: "Archived messages"
 };
 export default function StatsGrid({ stats }) {
 return (
-<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 24 }}>
+<div className="stats-grid">
 {Object.entries(LABELS).map(([key, label]) => (
-<div key={key} style={{ background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 10, padding: 16 }}>
-<div style={{ fontSize: "1.5rem", fontWeight: 700 }}>{stats[key] ?? "-"}</div>
-<div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>{label}</div>
+<div key={key} className="stat-card">
+<div className="stat-value">{stats[key] ?? "-"}</div>
+<div className="stat-label">{label}</div>
 </div>
 ))}
 </div>

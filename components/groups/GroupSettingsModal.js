@@ -158,9 +158,9 @@ const memberIsCreator = String(member._id) === creatorId;
 return (
 <div
 key={member._id}
-style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 0" }}
+className="member-row"
 >
-<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+<div className="member-info">
 <Avatar name={member.name} size={28} online={member.isOnline} />
 <div>
 <div style={{ fontSize: "0.85rem" }}>
@@ -173,7 +173,7 @@ style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
 </div>
 </div>
 {amAdmin && String(member._id) !== String(currentUserId) && (
-<div style={{ display: "flex", gap: 4 }}>
+<div className="member-actions">
 {!memberIsCreator && (
 memberIsAdmin ? (
 <button type="button" className="btn btn-secondary" onClick={() => handleDemote(member._id)}>
@@ -197,7 +197,7 @@ Remove
 })}
 </div>
 {amAdmin && (
-<form onSubmit={handleAddMember} style={{ marginTop: 12, display: "flex", gap: 8 }}>
+<form onSubmit={handleAddMember} className="inline-add-form">
 <div className="field" style={{ flex: 1, marginBottom: 0 }}>
 <input
 type="email"

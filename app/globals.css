@@ -1396,3 +1396,210 @@ background: var(--line);
 .emoji-panel + .message-input-row {
 padding-bottom: 10px;
 }
+
+/* =====================================================================
+Layout system: admin, profile, auth, modals, day separators
+===================================================================== */
+html,
+body {
+overflow-x: hidden;
+}
+.field input,
+.field textarea,
+.field select {
+min-width: 0;
+}
+.profile-card {
+max-width: min(520px, 100%);
+}
+.profile-photo-row {
+flex-wrap: wrap;
+}
+/* ---------- Admin ---------- */
+.stats-grid {
+display: grid;
+grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+gap: 12px;
+margin-bottom: 24px;
+}
+.stat-card {
+background: var(--canvas);
+border: 1px solid var(--border);
+border-radius: 12px;
+padding: 14px 16px;
+min-width: 0;
+}
+.stat-value {
+font-size: 1.5rem;
+font-weight: 700;
+line-height: 1.2;
+}
+.stat-label {
+font-size: 0.78rem;
+color: var(--text-muted);
+}
+.user-list {
+display: flex;
+flex-direction: column;
+gap: 8px;
+}
+.user-row {
+display: flex;
+align-items: center;
+justify-content: space-between;
+gap: 12px;
+padding: 12px 14px;
+background: var(--canvas);
+border: 1px solid var(--border);
+border-radius: 12px;
+}
+.user-row-main {
+display: flex;
+align-items: center;
+gap: 10px;
+min-width: 0;
+flex: 1;
+}
+.user-row-info {
+min-width: 0;
+}
+.user-row-name {
+font-weight: 600;
+font-size: 0.9rem;
+}
+.user-row-meta {
+font-size: 0.75rem;
+color: var(--text-muted);
+overflow-wrap: anywhere;
+}
+.user-row-side {
+display: flex;
+align-items: center;
+justify-content: flex-end;
+flex-wrap: wrap;
+gap: 8px;
+}
+.user-row-actions {
+display: flex;
+flex-wrap: wrap;
+gap: 6px;
+}
+.user-row-actions .btn {
+padding: 7px 12px;
+font-size: 0.8rem;
+}
+/* ---------- Group settings members ---------- */
+.member-row {
+display: flex;
+align-items: center;
+justify-content: space-between;
+flex-wrap: wrap;
+gap: 8px;
+padding: 8px 0;
+}
+.member-info {
+display: flex;
+align-items: center;
+gap: 8px;
+min-width: 0;
+flex: 1;
+overflow-wrap: anywhere;
+}
+.member-actions {
+display: flex;
+flex-wrap: wrap;
+gap: 6px;
+}
+.member-actions .btn {
+padding: 6px 12px;
+font-size: 0.8rem;
+}
+.inline-add-form {
+display: flex;
+gap: 8px;
+margin-top: 12px;
+align-items: flex-start;
+}
+.modal-actions {
+flex-wrap: wrap;
+}
+/* ---------- Day separators ---------- */
+.date-sep {
+display: flex;
+justify-content: center;
+margin: 10px 0 4px;
+}
+.date-sep span {
+background: var(--panel);
+color: var(--text-muted);
+border: 1px solid var(--line);
+border-radius: 999px;
+padding: 3px 12px;
+font-size: 0.72rem;
+font-weight: 600;
+}
+/* ---------- Auth ---------- */
+.auth-links {
+flex-wrap: wrap;
+gap: 8px 16px;
+}
+.auth-form-pane {
+padding-left: max(24px, env(safe-area-inset-left, 0px));
+padding-right: max(24px, env(safe-area-inset-right, 0px));
+}
+@media (max-width: 820px) {
+.auth-layout {
+min-height: 100dvh;
+}
+.auth-brand-pane {
+padding: calc(20px + var(--safe-top)) 20px 20px;
+}
+.auth-brand-pane h1 {
+font-size: 1.35rem;
+margin-bottom: 6px;
+}
+.auth-brand-pane p {
+font-size: 0.85rem;
+max-width: none;
+margin: 0;
+}
+.auth-theme-toggle {
+top: calc(12px + var(--safe-top));
+right: 12px;
+}
+.auth-form-pane {
+flex: 1;
+align-items: flex-start;
+padding-top: 24px;
+padding-bottom: calc(24px + var(--safe-bottom));
+}
+.auth-card {
+max-width: 460px;
+}
+}
+@media (max-width: 640px) {
+.stats-grid {
+grid-template-columns: repeat(2, minmax(0, 1fr));
+gap: 10px;
+}
+.user-row {
+flex-direction: column;
+align-items: stretch;
+}
+.user-row-side {
+justify-content: space-between;
+}
+.user-row-actions {
+flex: 1;
+justify-content: flex-end;
+}
+.modal-actions .btn {
+flex: 1;
+}
+.member-actions {
+width: 100%;
+}
+.member-actions .btn {
+flex: 1;
+}
+}
