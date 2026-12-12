@@ -23,10 +23,10 @@ const Message = require("./server/models/Message");
 const ArchivedChat = require("./server/models/ArchivedChat");
 const { startArchiveJob } = require("./server/jobs/archiveChats");
 const registerChatHandlers = require("./server/socket/handlers/chat");
+const pushRoutes = require("./server/routes/pushRoutes");
+const { notifyNewMessage } = require("./server/services/pushService");
 const registerPresenceHandlers = require("./server/socket/handlers/presence");
-const {
-  registerReceiptHandlers,
-} = require("./server/socket/handlers/receipts");
+const { registerReceiptHandlers } = require("./server/socket/handlers/receipts");
 const { normalizeEmail, createPersonalRoomId } = require("./server/utils/room");
 const { canAccessRoom } = require("./server/services/roomAccessService");
 const { loadRoomPage } = require("./server/services/messageHistoryService");
@@ -45,7 +45,6 @@ const {
 const dev = process.env.NODE_ENV !== "production";
 const nextApp = next({ dev });
 const handleNextRequest = nextApp.getRequestHandler();
-
 const app = express();
 // Behind a reverse proxy (Render, etc.) req.ip would otherwise be the
 // proxy's own IP for every request, making all users share one rate-limit
@@ -57,8 +56,7 @@ const httpServer = http.createServer(app);
 // no CORS configuration is needed (unlike the earlier two-server setup).
 const io = new Server(httpServer);
 const PORT = process.env.PORT || 3000;
-const RESET_TOKEN_EXPIRY_MINUTES =
-  Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
+const RESET_TOKEN_EXPIRY_MINUTES = Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
 const forgotPasswordRateLimit = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -79,9 +77,7 @@ function rateLimitMiddleware(limiter, { keyPrefix, message }) {
     if (limited) {
       return res.status(429).json({
         success: false,
-        message:
-          message ||
-          `Too many requests. Please try again in ${Math.ceil(retryAfterMs / 60000)} minute(s).`,
+        message: message || `Too many requests. Please try again in ${Math.ceil(retryAfterMs / 60000)} minute(s).`,
       });
     }
     next();
@@ -96,6 +92,7 @@ app.use(
   }),
 );
 app.use("/api/ai", aiRoutes);
+app.use("/api/push", pushRoutes);
 // Mongo connection + server startup happen at the bottom of this file, once
 // Next.js has finished preparing (see nextApp.prepare().then(...) below).
 // ---------------- AUTH ----------------
@@ -135,9 +132,7 @@ app.post("/api/signup", authRateLimitMiddleware, async (req, res) => {
     return res.status(201).json({
       success: true,
       message:
-        role === "admin"
-          ? "Admin account registered successfully"
-          : "User registered successfully. Your account is pending admin approval; you can start chatting right away with a free trial.",
+        role === "admin" ? "Admin account registered successfully" : "User registered successfully. Your account is pending admin approval; you can start chatting right away with a free trial.",
       user: sanitizePublicUser(user),
     });
   } catch (error) {
@@ -202,15 +197,12 @@ app.post("/api/auth/forgot-password", async (req, res) => {
   // Generic response either way - never reveal whether an email is registered.
   const genericResponse = {
     success: true,
-    message:
-      "If that email is registered, a password reset link has been sent.",
+    message: "If that email is registered, a password reset link has been sent.",
   };
   try {
     const email = normalizeEmail(req.body.email);
     if (!email) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Email is required" });
+      return res.status(400).json({ success: false, message: "Email is required" });
     }
     const rateKey = `forgot-password:${req.ip}:${email}`;
     const { limited, retryAfterMs } = forgotPasswordRateLimit(rateKey);
@@ -229,15 +221,9 @@ app.post("/api/auth/forgot-password", async (req, res) => {
       return res.json(genericResponse);
     }
     // Invalidate any previous outstanding tokens for this user before issuing a new one.
-    await PasswordReset.updateMany(
-      { user: user._id, used: false },
-      { used: true },
-    );
+    await PasswordReset.updateMany({ user: user._id, used: false }, { used: true });
     const rawToken = crypto.randomBytes(32).toString("hex");
-    const tokenHash = crypto
-      .createHash("sha256")
-      .update(rawToken)
-      .digest("hex");
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
     await PasswordReset.create({
       user: user._id,
       tokenHash,
@@ -266,20 +252,16 @@ app.post("/api/auth/reset-password", async (req, res) => {
     const token = String(req.body.token || "").trim();
     const password = String(req.body.password || "");
     if (!token || !password) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Token and new password are required",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Token and new password are required",
+      });
     }
     if (password.length < 8) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Password must be at least 8 characters",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters",
+      });
     }
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
     const resetRecord = await PasswordReset.findOne({
@@ -288,54 +270,41 @@ app.post("/api/auth/reset-password", async (req, res) => {
       expiresAt: { $gt: new Date() },
     });
     if (!resetRecord) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "This reset link is invalid or has expired",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "This reset link is invalid or has expired",
+      });
     }
     const user = await User.findById(resetRecord.user);
     if (!user) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "This reset link is invalid or has expired",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "This reset link is invalid or has expired",
+      });
     }
     user.password = await bcrypt.hash(password, 10);
     await user.save();
     // Invalidate this token and any other outstanding tokens for this user.
-    await PasswordReset.updateMany(
-      { user: user._id, used: false },
-      { used: true },
-    );
+    await PasswordReset.updateMany({ user: user._id, used: false }, { used: true });
     return res.json({
       success: true,
       message: "Password has been reset successfully. You can now log in.",
     });
   } catch (error) {
     console.error("Reset password error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 });
 app.get("/api/users/me", authenticateToken, async (req, res) => {
   try {
     const user = await User.findById(req.user.userId);
     if (!user) {
-      return res
-        .status(404)
-        .json({ success: false, message: "User not found" });
+      return res.status(404).json({ success: false, message: "User not found" });
     }
     return res.json({ success: true, user: sanitizePublicUser(user) });
   } catch (error) {
     console.error("Get current user error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 });
 // Lets any authenticated user discover the admin's contact info without
@@ -348,9 +317,7 @@ app.get("/api/admin-contact", authenticateToken, async (req, res) => {
     if (!adminEmail) {
       return res.json({ success: true, admin: null });
     }
-    const admin = await User.findOne({ email: adminEmail }).select(
-      "_id name email role isOnline lastSeen lastSeenPrivacy",
-    );
+    const admin = await User.findOne({ email: adminEmail }).select("_id name email role isOnline lastSeen lastSeenPrivacy");
     if (!admin || admin.role !== "admin") {
       return res.json({ success: true, admin: null });
     }
@@ -365,9 +332,7 @@ app.get("/api/admin-contact", authenticateToken, async (req, res) => {
     });
   } catch (error) {
     console.error("Admin contact lookup error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to load admin contact" });
+    return res.status(500).json({ success: false, message: "Unable to load admin contact" });
   }
 });
 // ---------------- PROFILE MANAGEMENT ----------------
@@ -375,29 +340,20 @@ app.put("/api/users/me", authenticateToken, async (req, res) => {
   try {
     const user = await User.findById(req.user.userId);
     if (!user) {
-      return res
-        .status(404)
-        .json({ success: false, message: "User not found" });
+      return res.status(404).json({ success: false, message: "User not found" });
     }
-    const { name, phone, bio, lastSeenPrivacy, currentPassword, newPassword } =
-      req.body;
-
+    const { name, phone, bio, lastSeenPrivacy, currentPassword, newPassword } = req.body;
     if (name !== undefined) {
       const trimmedName = String(name).trim();
       if (!trimmedName) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Name cannot be empty" });
+        return res.status(400).json({ success: false, message: "Name cannot be empty" });
       }
       user.name = trimmedName;
     }
-
     if (phone !== undefined) {
       const trimmedPhone = String(phone).trim();
       if (!trimmedPhone) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Phone cannot be empty" });
+        return res.status(400).json({ success: false, message: "Phone cannot be empty" });
       }
       if (trimmedPhone !== user.phone) {
         const existingPhone = await User.findOne({
@@ -405,110 +361,80 @@ app.put("/api/users/me", authenticateToken, async (req, res) => {
           _id: { $ne: user._id },
         }).select("_id");
         if (existingPhone) {
-          return res
-            .status(400)
-            .json({
-              success: false,
-              message: "This phone number is already in use",
-            });
+          return res.status(400).json({
+            success: false,
+            message: "This phone number is already in use",
+          });
         }
         user.phone = trimmedPhone;
       }
     }
-
     if (bio !== undefined) {
       const trimmedBio = String(bio).trim();
       if (trimmedBio.length > 200) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "Bio must be 200 characters or fewer",
-          });
+        return res.status(400).json({
+          success: false,
+          message: "Bio must be 200 characters or fewer",
+        });
       }
       user.bio = trimmedBio;
     }
-
     if (lastSeenPrivacy !== undefined) {
       if (!["everyone", "nobody"].includes(lastSeenPrivacy)) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "lastSeenPrivacy must be 'everyone' or 'nobody'",
-          });
+        return res.status(400).json({
+          success: false,
+          message: "lastSeenPrivacy must be 'everyone' or 'nobody'",
+        });
       }
       user.lastSeenPrivacy = lastSeenPrivacy;
     }
-
     if (newPassword !== undefined) {
       if (!currentPassword) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "Current password is required to set a new password",
-          });
+        return res.status(400).json({
+          success: false,
+          message: "Current password is required to set a new password",
+        });
       }
-      const validPassword = await bcrypt.compare(
-        currentPassword,
-        user.password,
-      );
+      const validPassword = await bcrypt.compare(currentPassword, user.password);
       if (!validPassword) {
-        return res
-          .status(401)
-          .json({ success: false, message: "Current password is incorrect" });
+        return res.status(401).json({ success: false, message: "Current password is incorrect" });
       }
       if (String(newPassword).length < 8) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "New password must be at least 8 characters",
-          });
+        return res.status(400).json({
+          success: false,
+          message: "New password must be at least 8 characters",
+        });
       }
       user.password = await bcrypt.hash(newPassword, 10);
     }
-
     await user.save();
     return res.json({ success: true, user: sanitizePublicUser(user) });
   } catch (error) {
     console.error("Update profile error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 });
-app.put(
-  "/api/users/me/profile-photo",
-  authenticateToken,
-  uploadAvatar.single("photo"),
-  async (req, res) => {
-    try {
-      if (!req.file) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Profile photo file is required" });
-      }
-      const user = await User.findById(req.user.userId);
-      if (!user) {
-        return res
-          .status(404)
-          .json({ success: false, message: "User not found" });
-      }
-      const media = await uploadMedia(req.file, "avatars");
-      user.profilePhoto = media.url;
-      await user.save();
-      return res.json({ success: true, user: sanitizePublicUser(user) });
-    } catch (error) {
-      console.error("Profile photo upload error:", error);
-      return res.status(500).json({
-        success: false,
-        message: error.message || "Unable to upload profile photo",
-      });
+app.put("/api/users/me/profile-photo", authenticateToken, uploadAvatar.single("photo"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Profile photo file is required" });
     }
-  },
-);
+    const user = await User.findById(req.user.userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+    const media = await uploadMedia(req.file, "avatars");
+    user.profilePhoto = media.url;
+    await user.save();
+    return res.json({ success: true, user: sanitizePublicUser(user) });
+  } catch (error) {
+    console.error("Profile photo upload error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Unable to upload profile photo",
+    });
+  }
+});
 app.get("/api/users/exists", authenticateToken, async (req, res) => {
   try {
     const email = normalizeEmail(req.query.email);
@@ -518,9 +444,7 @@ app.get("/api/users/exists", authenticateToken, async (req, res) => {
         message: "Email is required",
       });
     }
-    const user = await User.findOne({ email }).select(
-      "_id name email isOnline lastSeen lastSeenPrivacy",
-    );
+    const user = await User.findOne({ email }).select("_id name email isOnline lastSeen lastSeenPrivacy");
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -551,10 +475,7 @@ app.get("/api/personal-chats/recent", authenticateToken, async (req, res) => {
     const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const roomPattern = new RegExp(`(^${escaped}::|::${escaped}$)`);
     const [activeRooms, archivedRooms] = await Promise.all([
-      Message.aggregate([
-        { $match: { chatType: "personal", roomId: roomPattern } },
-        { $group: { _id: "$roomId", lastMessageAt: { $max: "$createdAt" } } },
-      ]),
+      Message.aggregate([{ $match: { chatType: "personal", roomId: roomPattern } }, { $group: { _id: "$roomId", lastMessageAt: { $max: "$createdAt" } } }]),
       ArchivedChat.aggregate([
         { $match: { chatType: "personal", roomId: roomPattern } },
         {
@@ -637,12 +558,10 @@ app.get("/api/messages/:roomId", authenticateToken, async (req, res) => {
   try {
     const { roomId } = req.params;
     if (!(await canAccessRoom(req.user, roomId))) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message: "You are not allowed to view this room",
-        });
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to view this room",
+      });
     }
     const { messages, nextCursor, hasMore } = await loadRoomPage(roomId, {
       limit: req.query.limit,
@@ -651,18 +570,13 @@ app.get("/api/messages/:roomId", authenticateToken, async (req, res) => {
     return res.json({ success: true, messages, nextCursor, hasMore });
   } catch (error) {
     console.error("Message pagination error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to load messages" });
+    return res.status(500).json({ success: false, message: "Unable to load messages" });
   }
 });
 // ---------------- GROUPS ----------------
 function isGroupAdmin(group, userId) {
   const id = String(userId);
-  return (
-    String(group.createdBy) === id ||
-    (group.admins || []).some((adminId) => String(adminId) === id)
-  );
+  return String(group.createdBy) === id || (group.admins || []).some((adminId) => String(adminId) === id);
 }
 // Group responses populate members with presence fields (isOnline/lastSeen/
 // lastSeenPrivacy) so the group UI can show each member's status the same
@@ -684,9 +598,7 @@ function serializeGroupForResponse(group) {
   };
 }
 async function joinMembersToRoom(io, roomId, memberIds) {
-  await Promise.all(
-    memberIds.map((memberId) => io.in(`user:${memberId}`).socketsJoin(roomId)),
-  );
+  await Promise.all(memberIds.map((memberId) => io.in(`user:${memberId}`).socketsJoin(roomId)));
 }
 async function leaveMemberFromRoom(io, roomId, memberId) {
   await io.in(`user:${memberId}`).socketsLeave(roomId);
@@ -697,8 +609,7 @@ app.post("/api/groups", authenticateToken, async (req, res) => {
     if (!canJoinOrCreateGroup(requester)) {
       return res.status(403).json({
         success: false,
-        message:
-          "Admin approval is required before you can create or join groups.",
+        message: "Admin approval is required before you can create or join groups.",
       });
     }
     const { name, description = "", memberEmails = [] } = req.body;
@@ -708,29 +619,20 @@ app.post("/api/groups", authenticateToken, async (req, res) => {
         message: "Group name is required",
       });
     }
-    const normalizedEmails = [
-      req.user.email,
-      ...memberEmails.map(normalizeEmail),
-    ].filter(Boolean);
+    const normalizedEmails = [req.user.email, ...memberEmails.map(normalizeEmail)].filter(Boolean);
     const uniqueEmails = [...new Set(normalizedEmails)];
     const users = await User.find({
       email: { $in: uniqueEmails },
-    }).select(
-      "_id email approvalStatus role trialMessageCount trialMessageLimit",
-    );
+    }).select("_id email approvalStatus role trialMessageCount trialMessageLimit");
     if (users.length !== uniqueEmails.length) {
       const foundEmails = new Set(users.map((user) => user.email));
-      const missingEmails = uniqueEmails.filter(
-        (email) => !foundEmails.has(email),
-      );
+      const missingEmails = uniqueEmails.filter((email) => !foundEmails.has(email));
       return res.status(400).json({
         success: false,
         message: `These users do not exist: ${missingEmails.join(", ")}`,
       });
     }
-    const ineligible = users.filter(
-      (user) => user.email !== req.user.email && !canJoinOrCreateGroup(user),
-    );
+    const ineligible = users.filter((user) => user.email !== req.user.email && !canJoinOrCreateGroup(user));
     if (ineligible.length > 0) {
       return res.status(400).json({
         success: false,
@@ -747,10 +649,7 @@ app.post("/api/groups", authenticateToken, async (req, res) => {
       members: memberIds,
     });
     await group.save();
-    await group.populate(
-      "members",
-      "name email isOnline lastSeen lastSeenPrivacy",
-    );
+    await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
     await group.populate("admins", "name email");
     await joinMembersToRoom(io, group.roomId, memberIds.map(String));
     return res.status(201).json({
@@ -814,16 +713,12 @@ app.get("/api/groups/:groupId", authenticateToken, async (req, res) => {
       .populate("members", "name email isOnline lastSeen lastSeenPrivacy")
       .populate("admins", "name email");
     if (!group) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Group not found" });
+      return res.status(404).json({ success: false, message: "Group not found" });
     }
     return res.json({ success: true, group: serializeGroupForResponse(group) });
   } catch (error) {
     console.error("Get group error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to load group" });
+    return res.status(500).json({ success: false, message: "Unable to load group" });
   }
 });
 app.put("/api/groups/:groupId", authenticateToken, async (req, res) => {
@@ -832,34 +727,23 @@ app.put("/api/groups/:groupId", authenticateToken, async (req, res) => {
       _id: req.params.groupId,
       members: req.user.userId,
     });
-    if (!group)
-      return res
-        .status(404)
-        .json({ success: false, message: "Group not found" });
+    if (!group) return res.status(404).json({ success: false, message: "Group not found" });
     if (!isGroupAdmin(group, req.user.userId)) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message: "Only group admins can change group settings",
-        });
+      return res.status(403).json({
+        success: false,
+        message: "Only group admins can change group settings",
+      });
     }
     const { name, description } = req.body;
     if (name !== undefined) {
-      if (!String(name).trim())
-        return res
-          .status(400)
-          .json({ success: false, message: "Group name cannot be empty" });
+      if (!String(name).trim()) return res.status(400).json({ success: false, message: "Group name cannot be empty" });
       group.name = String(name).trim();
     }
     if (description !== undefined) {
       group.description = String(description).trim().slice(0, 300);
     }
     await group.save();
-    await group.populate(
-      "members",
-      "name email isOnline lastSeen lastSeenPrivacy",
-    );
+    await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
     await group.populate("admins", "name email");
     io.to(group.roomId).emit("group_updated", {
       groupId: group._id,
@@ -868,239 +752,160 @@ app.put("/api/groups/:groupId", authenticateToken, async (req, res) => {
     return res.json({ success: true, group: serializeGroupForResponse(group) });
   } catch (error) {
     console.error("Update group error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to update group" });
+    return res.status(500).json({ success: false, message: "Unable to update group" });
   }
 });
-app.put(
-  "/api/groups/:groupId/image",
-  authenticateToken,
-  uploadAvatar.single("image"),
-  async (req, res) => {
-    try {
-      if (!req.file)
-        return res
-          .status(400)
-          .json({ success: false, message: "Group image file is required" });
-      const group = await Group.findOne({
-        _id: req.params.groupId,
-        members: req.user.userId,
+app.put("/api/groups/:groupId/image", authenticateToken, uploadAvatar.single("image"), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ success: false, message: "Group image file is required" });
+    const group = await Group.findOne({
+      _id: req.params.groupId,
+      members: req.user.userId,
+    });
+    if (!group) return res.status(404).json({ success: false, message: "Group not found" });
+    if (!isGroupAdmin(group, req.user.userId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only group admins can change the group image",
       });
-      if (!group)
-        return res
-          .status(404)
-          .json({ success: false, message: "Group not found" });
-      if (!isGroupAdmin(group, req.user.userId)) {
-        return res
-          .status(403)
-          .json({
-            success: false,
-            message: "Only group admins can change the group image",
-          });
-      }
-      const media = await uploadMedia(req.file, "group-images");
-      group.image = media.url;
-      await group.save();
-      await group.populate(
-        "members",
-        "name email isOnline lastSeen lastSeenPrivacy",
-      );
-      await group.populate("admins", "name email");
-      io.to(group.roomId).emit("group_updated", {
-        groupId: group._id,
-        group: serializeGroupForResponse(group),
-      });
-      return res.json({
-        success: true,
-        group: serializeGroupForResponse(group),
-      });
-    } catch (error) {
-      console.error("Group image upload error:", error);
-      return res
-        .status(500)
-        .json({
-          success: false,
-          message: error.message || "Unable to upload group image",
-        });
     }
-  },
-);
-app.post(
-  "/api/groups/:groupId/members",
-  authenticateToken,
-  async (req, res) => {
-    try {
-      const group = await Group.findOne({
-        _id: req.params.groupId,
-        members: req.user.userId,
+    const media = await uploadMedia(req.file, "group-images");
+    group.image = media.url;
+    await group.save();
+    await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
+    await group.populate("admins", "name email");
+    io.to(group.roomId).emit("group_updated", {
+      groupId: group._id,
+      group: serializeGroupForResponse(group),
+    });
+    return res.json({
+      success: true,
+      group: serializeGroupForResponse(group),
+    });
+  } catch (error) {
+    console.error("Group image upload error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Unable to upload group image",
+    });
+  }
+});
+app.post("/api/groups/:groupId/members", authenticateToken, async (req, res) => {
+  try {
+    const group = await Group.findOne({
+      _id: req.params.groupId,
+      members: req.user.userId,
+    });
+    if (!group) return res.status(404).json({ success: false, message: "Group not found" });
+    if (!isGroupAdmin(group, req.user.userId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only group admins can add members",
       });
-      if (!group)
-        return res
-          .status(404)
-          .json({ success: false, message: "Group not found" });
-      if (!isGroupAdmin(group, req.user.userId)) {
-        return res
-          .status(403)
-          .json({
-            success: false,
-            message: "Only group admins can add members",
-          });
-      }
-      const memberEmails = Array.isArray(req.body.memberEmails)
-        ? req.body.memberEmails.map(normalizeEmail).filter(Boolean)
-        : [];
-      if (memberEmails.length === 0) {
-        return res
-          .status(400)
-          .json({ success: false, message: "memberEmails is required" });
-      }
-      const users = await User.find({ email: { $in: memberEmails } }).select(
-        "_id email approvalStatus role trialMessageCount trialMessageLimit",
-      );
-      if (users.length !== memberEmails.length) {
-        const found = new Set(users.map((u) => u.email));
-        const missing = memberEmails.filter((email) => !found.has(email));
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: `These users do not exist: ${missing.join(", ")}`,
-          });
-      }
-      const ineligible = users.filter((user) => !canJoinOrCreateGroup(user));
-      if (ineligible.length > 0) {
-        return res.status(400).json({
-          success: false,
-          message: `These users need admin approval before they can join a group: ${ineligible.map((u) => u.email).join(", ")}`,
-        });
-      }
-      const existingIds = new Set(group.members.map(String));
-      const newIds = users
-        .map((u) => u._id)
-        .filter((id) => !existingIds.has(String(id)));
-      if (newIds.length === 0) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "These users are already members of this group",
-          });
-      }
-      group.members.push(...newIds);
-      await group.save();
-      await group.populate(
-        "members",
-        "name email isOnline lastSeen lastSeenPrivacy",
-      );
-      await group.populate("admins", "name email");
-      await joinMembersToRoom(io, group.roomId, newIds.map(String));
-      io.to(group.roomId).emit("group_updated", {
-        groupId: group._id,
-        group: serializeGroupForResponse(group),
-      });
-      return res.json({
-        success: true,
-        group: serializeGroupForResponse(group),
-      });
-    } catch (error) {
-      console.error("Add group members error:", error);
-      return res
-        .status(500)
-        .json({ success: false, message: "Unable to add members" });
     }
-  },
-);
-app.delete(
-  "/api/groups/:groupId/members/:userId",
-  authenticateToken,
-  async (req, res) => {
-    try {
-      const group = await Group.findOne({
-        _id: req.params.groupId,
-        members: req.user.userId,
-      });
-      if (!group)
-        return res
-          .status(404)
-          .json({ success: false, message: "Group not found" });
-      if (!isGroupAdmin(group, req.user.userId)) {
-        return res
-          .status(403)
-          .json({
-            success: false,
-            message: "Only group admins can remove members",
-          });
-      }
-      const targetId = req.params.userId;
-      if (String(group.createdBy) === String(targetId)) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "The group creator cannot be removed",
-          });
-      }
-      if (!group.members.some((id) => String(id) === String(targetId))) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "This user is not a member of this group",
-          });
-      }
-      group.members = group.members.filter(
-        (id) => String(id) !== String(targetId),
-      );
-      group.admins = group.admins.filter(
-        (id) => String(id) !== String(targetId),
-      );
-      await group.save();
-      await group.populate(
-        "members",
-        "name email isOnline lastSeen lastSeenPrivacy",
-      );
-      await group.populate("admins", "name email");
-      await leaveMemberFromRoom(io, group.roomId, targetId);
-      io.to(group.roomId).emit("group_updated", {
-        groupId: group._id,
-        group: serializeGroupForResponse(group),
-      });
-      return res.json({
-        success: true,
-        group: serializeGroupForResponse(group),
-      });
-    } catch (error) {
-      console.error("Remove group member error:", error);
-      return res
-        .status(500)
-        .json({ success: false, message: "Unable to remove member" });
+    const memberEmails = Array.isArray(req.body.memberEmails) ? req.body.memberEmails.map(normalizeEmail).filter(Boolean) : [];
+    if (memberEmails.length === 0) {
+      return res.status(400).json({ success: false, message: "memberEmails is required" });
     }
-  },
-);
+    const users = await User.find({ email: { $in: memberEmails } }).select("_id email approvalStatus role trialMessageCount trialMessageLimit");
+    if (users.length !== memberEmails.length) {
+      const found = new Set(users.map((u) => u.email));
+      const missing = memberEmails.filter((email) => !found.has(email));
+      return res.status(400).json({
+        success: false,
+        message: `These users do not exist: ${missing.join(", ")}`,
+      });
+    }
+    const ineligible = users.filter((user) => !canJoinOrCreateGroup(user));
+    if (ineligible.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `These users need admin approval before they can join a group: ${ineligible.map((u) => u.email).join(", ")}`,
+      });
+    }
+    const existingIds = new Set(group.members.map(String));
+    const newIds = users.map((u) => u._id).filter((id) => !existingIds.has(String(id)));
+    if (newIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "These users are already members of this group",
+      });
+    }
+    group.members.push(...newIds);
+    await group.save();
+    await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
+    await group.populate("admins", "name email");
+    await joinMembersToRoom(io, group.roomId, newIds.map(String));
+    io.to(group.roomId).emit("group_updated", {
+      groupId: group._id,
+      group: serializeGroupForResponse(group),
+    });
+    return res.json({
+      success: true,
+      group: serializeGroupForResponse(group),
+    });
+  } catch (error) {
+    console.error("Add group members error:", error);
+    return res.status(500).json({ success: false, message: "Unable to add members" });
+  }
+});
+app.delete("/api/groups/:groupId/members/:userId", authenticateToken, async (req, res) => {
+  try {
+    const group = await Group.findOne({
+      _id: req.params.groupId,
+      members: req.user.userId,
+    });
+    if (!group) return res.status(404).json({ success: false, message: "Group not found" });
+    if (!isGroupAdmin(group, req.user.userId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only group admins can remove members",
+      });
+    }
+    const targetId = req.params.userId;
+    if (String(group.createdBy) === String(targetId)) {
+      return res.status(400).json({
+        success: false,
+        message: "The group creator cannot be removed",
+      });
+    }
+    if (!group.members.some((id) => String(id) === String(targetId))) {
+      return res.status(400).json({
+        success: false,
+        message: "This user is not a member of this group",
+      });
+    }
+    group.members = group.members.filter((id) => String(id) !== String(targetId));
+    group.admins = group.admins.filter((id) => String(id) !== String(targetId));
+    await group.save();
+    await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
+    await group.populate("admins", "name email");
+    await leaveMemberFromRoom(io, group.roomId, targetId);
+    io.to(group.roomId).emit("group_updated", {
+      groupId: group._id,
+      group: serializeGroupForResponse(group),
+    });
+    return res.json({
+      success: true,
+      group: serializeGroupForResponse(group),
+    });
+  } catch (error) {
+    console.error("Remove group member error:", error);
+    return res.status(500).json({ success: false, message: "Unable to remove member" });
+  }
+});
 app.post("/api/groups/:groupId/leave", authenticateToken, async (req, res) => {
   try {
     const group = await Group.findOne({
       _id: req.params.groupId,
       members: req.user.userId,
     });
-    if (!group)
-      return res
-        .status(404)
-        .json({ success: false, message: "Group not found" });
+    if (!group) return res.status(404).json({ success: false, message: "Group not found" });
     const userId = req.user.userId;
-    const remainingMembers = group.members.filter(
-      (id) => String(id) !== String(userId),
-    );
-    const remainingAdmins = group.admins.filter(
-      (id) => String(id) !== String(userId),
-    );
+    const remainingMembers = group.members.filter((id) => String(id) !== String(userId));
+    const remainingAdmins = group.admins.filter((id) => String(id) !== String(userId));
     const wasAdmin = isGroupAdmin(group, userId);
-    if (
-      wasAdmin &&
-      remainingAdmins.length === 0 &&
-      remainingMembers.length > 0
-    ) {
+    if (wasAdmin && remainingAdmins.length === 0 && remainingMembers.length > 0) {
       return res.status(400).json({
         success: false,
         message: "Promote another member to admin before leaving this group",
@@ -1111,10 +916,7 @@ app.post("/api/groups/:groupId/leave", authenticateToken, async (req, res) => {
     await group.save();
     await leaveMemberFromRoom(io, group.roomId, userId);
     if (group.members.length > 0) {
-      await group.populate(
-        "members",
-        "name email isOnline lastSeen lastSeenPrivacy",
-      );
+      await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
       await group.populate("admins", "name email");
       io.to(group.roomId).emit("group_updated", {
         groupId: group._id,
@@ -1124,9 +926,7 @@ app.post("/api/groups/:groupId/leave", authenticateToken, async (req, res) => {
     return res.json({ success: true, message: "You have left the group" });
   } catch (error) {
     console.error("Leave group error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to leave group" });
+    return res.status(500).json({ success: false, message: "Unable to leave group" });
   }
 });
 async function setGroupAdminStatus(req, res, makeAdmin) {
@@ -1135,34 +935,25 @@ async function setGroupAdminStatus(req, res, makeAdmin) {
       _id: req.params.groupId,
       members: req.user.userId,
     });
-    if (!group)
-      return res
-        .status(404)
-        .json({ success: false, message: "Group not found" });
+    if (!group) return res.status(404).json({ success: false, message: "Group not found" });
     if (!isGroupAdmin(group, req.user.userId)) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message: "Only group admins can manage other admins",
-        });
+      return res.status(403).json({
+        success: false,
+        message: "Only group admins can manage other admins",
+      });
     }
     const targetId = req.params.userId;
     if (!group.members.some((id) => String(id) === String(targetId))) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "This user is not a member of this group",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "This user is not a member of this group",
+      });
     }
     if (String(group.createdBy) === String(targetId) && !makeAdmin) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "The group creator cannot be demoted",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "The group creator cannot be demoted",
+      });
     }
     const currentAdminIds = new Set(group.admins.map(String));
     if (makeAdmin) {
@@ -1172,10 +963,7 @@ async function setGroupAdminStatus(req, res, makeAdmin) {
     }
     group.admins = [...currentAdminIds];
     await group.save();
-    await group.populate(
-      "members",
-      "name email isOnline lastSeen lastSeenPrivacy",
-    );
+    await group.populate("members", "name email isOnline lastSeen lastSeenPrivacy");
     await group.populate("admins", "name email");
     io.to(group.roomId).emit("group_updated", {
       groupId: group._id,
@@ -1184,130 +972,78 @@ async function setGroupAdminStatus(req, res, makeAdmin) {
     return res.json({ success: true, group: serializeGroupForResponse(group) });
   } catch (error) {
     console.error("Update group admin error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to update group admins" });
+    return res.status(500).json({ success: false, message: "Unable to update group admins" });
   }
 }
-app.put(
-  "/api/groups/:groupId/admins/:userId/promote",
-  authenticateToken,
-  (req, res) => setGroupAdminStatus(req, res, true),
-);
-app.put(
-  "/api/groups/:groupId/admins/:userId/demote",
-  authenticateToken,
-  (req, res) => setGroupAdminStatus(req, res, false),
-);
-
+app.put("/api/groups/:groupId/admins/:userId/promote", authenticateToken, (req, res) => setGroupAdminStatus(req, res, true));
+app.put("/api/groups/:groupId/admins/:userId/demote", authenticateToken, (req, res) => setGroupAdminStatus(req, res, false));
 // ---------------- ADMIN ----------------
-app.get(
-  "/api/admin/stats",
-  authenticateToken,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const [
+app.get("/api/admin/stats", authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const [totalUsers, pendingUsers, approvedUsers, totalGroups, totalMessages, archivedMessages] = await Promise.all([
+      User.countDocuments({}),
+      User.countDocuments({ approvalStatus: "pending" }),
+      User.countDocuments({ approvalStatus: "approved" }),
+      Group.countDocuments({}),
+      Message.countDocuments({}),
+      ArchivedChat.countDocuments({}),
+    ]);
+    const trialExhaustedUsers = await User.countDocuments({
+      approvalStatus: "pending",
+      $expr: { $gte: ["$trialMessageCount", "$trialMessageLimit"] },
+    });
+    return res.json({
+      success: true,
+      stats: {
         totalUsers,
         pendingUsers,
         approvedUsers,
+        trialExhaustedUsers,
         totalGroups,
         totalMessages,
         archivedMessages,
-      ] = await Promise.all([
-        User.countDocuments({}),
-        User.countDocuments({ approvalStatus: "pending" }),
-        User.countDocuments({ approvalStatus: "approved" }),
-        Group.countDocuments({}),
-        Message.countDocuments({}),
-        ArchivedChat.countDocuments({}),
-      ]);
-      const trialExhaustedUsers = await User.countDocuments({
-        approvalStatus: "pending",
-        $expr: { $gte: ["$trialMessageCount", "$trialMessageLimit"] },
-      });
-      return res.json({
-        success: true,
-        stats: {
-          totalUsers,
-          pendingUsers,
-          approvedUsers,
-          trialExhaustedUsers,
-          totalGroups,
-          totalMessages,
-          archivedMessages,
-        },
-      });
-    } catch (error) {
-      console.error("Admin stats error:", error);
-      return res
-        .status(500)
-        .json({ success: false, message: "Unable to load stats" });
-    }
-  },
-);
-app.get(
-  "/api/admin/users",
-  authenticateToken,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const search = String(req.query.search || "").trim();
-      const filter = search
-        ? {
-            $or: [
-              { name: new RegExp(search, "i") },
-              { email: new RegExp(search, "i") },
-              { phone: new RegExp(search, "i") },
-            ],
-          }
-        : {};
-      const users = await User.find(filter)
-        .select("-password")
-        .sort({ createdAt: -1 })
-        .limit(200);
-      return res.json({ success: true, users });
-    } catch (error) {
-      console.error("Admin list users error:", error);
-      return res
-        .status(500)
-        .json({ success: false, message: "Unable to load users" });
-    }
-  },
-);
-app.get(
-  "/api/admin/users/pending",
-  authenticateToken,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const users = await User.find({ approvalStatus: "pending" })
-        .select("-password")
-        .sort({ createdAt: -1 });
-      return res.json({ success: true, users });
-    } catch (error) {
-      console.error("Admin pending users error:", error);
-      return res
-        .status(500)
-        .json({ success: false, message: "Unable to load pending users" });
-    }
-  },
-);
+      },
+    });
+  } catch (error) {
+    console.error("Admin stats error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load stats" });
+  }
+});
+app.get("/api/admin/users", authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const search = String(req.query.search || "").trim();
+    const filter = search
+      ? {
+          $or: [{ name: new RegExp(search, "i") }, { email: new RegExp(search, "i") }, { phone: new RegExp(search, "i") }],
+        }
+      : {};
+    const users = await User.find(filter).select("-password").sort({ createdAt: -1 }).limit(200);
+    return res.json({ success: true, users });
+  } catch (error) {
+    console.error("Admin list users error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load users" });
+  }
+});
+app.get("/api/admin/users/pending", authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const users = await User.find({ approvalStatus: "pending" }).select("-password").sort({ createdAt: -1 });
+    return res.json({ success: true, users });
+  } catch (error) {
+    console.error("Admin pending users error:", error);
+    return res.status(500).json({ success: false, message: "Unable to load pending users" });
+  }
+});
 async function setApprovalStatus(req, res, newStatus, successMessage) {
   try {
     const user = await User.findById(req.params.userId);
     if (!user) {
-      return res
-        .status(404)
-        .json({ success: false, message: "User not found" });
+      return res.status(404).json({ success: false, message: "User not found" });
     }
     if (user.role === "admin") {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Cannot change the approval status of an admin account",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "Cannot change the approval status of an admin account",
+      });
     }
     user.approvalStatus = newStatus;
     await user.save();
@@ -1319,58 +1055,20 @@ async function setApprovalStatus(req, res, newStatus, successMessage) {
     return res.json({ success: true, user: sanitizePublicUser(user) });
   } catch (error) {
     console.error("Admin approval update error:", error);
-    return res
-      .status(500)
-      .json({ success: false, message: "Unable to update user" });
+    return res.status(500).json({ success: false, message: "Unable to update user" });
   }
 }
-app.put(
-  "/api/admin/users/:userId/approve",
-  authenticateToken,
-  requireAdmin,
-  (req, res) =>
-    setApprovalStatus(
-      req,
-      res,
-      "approved",
-      "Your account has been approved. You can now message and use all features without limits.",
-    ),
+app.put("/api/admin/users/:userId/approve", authenticateToken, requireAdmin, (req, res) =>
+  setApprovalStatus(req, res, "approved", "Your account has been approved. You can now message and use all features without limits."),
 );
-app.put(
-  "/api/admin/users/:userId/suspend",
-  authenticateToken,
-  requireAdmin,
-  (req, res) =>
-    setApprovalStatus(
-      req,
-      res,
-      "suspended",
-      "Your account has been suspended. Please contact the administrator.",
-    ),
+app.put("/api/admin/users/:userId/suspend", authenticateToken, requireAdmin, (req, res) =>
+  setApprovalStatus(req, res, "suspended", "Your account has been suspended. Please contact the administrator."),
 );
-app.put(
-  "/api/admin/users/:userId/reject",
-  authenticateToken,
-  requireAdmin,
-  (req, res) =>
-    setApprovalStatus(
-      req,
-      res,
-      "rejected",
-      "Your account request has been rejected. Please contact the administrator.",
-    ),
+app.put("/api/admin/users/:userId/reject", authenticateToken, requireAdmin, (req, res) =>
+  setApprovalStatus(req, res, "rejected", "Your account request has been rejected. Please contact the administrator."),
 );
-app.put(
-  "/api/admin/users/:userId/revoke-approval",
-  authenticateToken,
-  requireAdmin,
-  (req, res) =>
-    setApprovalStatus(
-      req,
-      res,
-      "pending",
-      "Your approval has been revoked and your account is back on the free trial.",
-    ),
+app.put("/api/admin/users/:userId/revoke-approval", authenticateToken, requireAdmin, (req, res) =>
+  setApprovalStatus(req, res, "pending", "Your approval has been revoked and your account is back on the free trial."),
 );
 // ---------------- MEDIA UPLOAD (AWS S3 + SOCKET.IO) ----------------
 // The client uses this endpoint only for a user-facing upload limit. The
@@ -1382,125 +1080,103 @@ app.get("/api/media/config", authenticateToken, (req, res) => {
     maxFiles: 10,
   });
 });
-app.post(
-  "/api/media/upload",
-  authenticateToken,
-  upload.single("media"),
-  async (req, res) => {
-    try {
-      const roomId = String(req.body.roomId || "").trim();
-      const chatType = String(req.body.chatType || "").trim();
-      const groupId = String(req.body.groupId || "").trim() || null;
-      const caption = String(req.body.caption || "").trim();
-      if (!req.file) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Media file is required" });
-      }
-      if (!roomId || !chatType) {
-        return res
-          .status(400)
-          .json({
-            success: false,
-            message: "roomId and chatType are required",
-          });
-      }
-      if (caption.length > 2000) {
-        return res
-          .status(400)
-          .json({ success: false, message: "Caption is too long" });
-      }
-      let otherEmail = null;
-      if (chatType === "personal") {
-        const parts = roomId.split("::").map(normalizeEmail).filter(Boolean);
-        if (parts.length !== 2 || !parts.includes(req.user.email)) {
-          return res
-            .status(403)
-            .json({
-              success: false,
-              message: "You are not allowed to upload to this personal room",
-            });
-        }
-        const [firstUser, secondUser] = parts;
-        if (createPersonalRoomId(firstUser, secondUser) !== roomId) {
-          return res
-            .status(400)
-            .json({ success: false, message: "Invalid personal room ID" });
-        }
-        const users = await User.countDocuments({ email: { $in: parts } });
-        if (users !== 2) {
-          return res
-            .status(400)
-            .json({
-              success: false,
-              message: "Both users must exist before media can be shared",
-            });
-        }
-        otherEmail = parts.find((part) => part !== req.user.email) || null;
-      } else if (chatType === "group") {
-        if (!groupId) {
-          return res
-            .status(400)
-            .json({
-              success: false,
-              message: "groupId is required for a group upload",
-            });
-        }
-        const group = await Group.findOne({
-          _id: groupId,
-          roomId,
-          members: req.user.userId,
-        }).select("_id");
-        if (!group) {
-          return res
-            .status(403)
-            .json({
-              success: false,
-              message: "You are not allowed to upload to this group",
-            });
-        }
-      } else {
-        return res
-          .status(400)
-          .json({ success: false, message: "Invalid chat type" });
-      }
-      // Approval/trial enforcement - media counts as a trial message just like text.
-      const sender = await User.findById(req.user.userId);
-      const permission = canSendMessage(sender, { chatType, otherEmail });
-      if (!permission.allowed) {
-        return res.status(403).json({
-          success: false,
-          restricted: true,
-          message: permission.reason,
-          trial: trialSummary(sender),
-        });
-      }
-      const media = await uploadMedia(req.file);
-      const message = await Message.create({
-        chatType,
-        roomId,
-        groupId: groupId || null,
-        sender: req.user.userId,
-        text: caption,
-        media,
-      });
-      await message.populate("sender", "name email");
-      // The HTTP upload finishes first. Then Socket.IO delivers the media message
-      // only to the relevant personal/group room.
-      io.to(roomId).emit("new_message", message);
-      await consumeTrialMessageIfNeeded(sender);
-      const trial = trialSummary(sender);
-      io.to(`user:${sender._id}`).emit("trial_update", trial);
-      return res.status(201).json({ success: true, message, trial });
-    } catch (error) {
-      console.error("Media upload error:", error);
-      return res.status(500).json({
+app.post("/api/media/upload", authenticateToken, upload.single("media"), async (req, res) => {
+  try {
+    const roomId = String(req.body.roomId || "").trim();
+    const chatType = String(req.body.chatType || "").trim();
+    const groupId = String(req.body.groupId || "").trim() || null;
+    const caption = String(req.body.caption || "").trim();
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Media file is required" });
+    }
+    if (!roomId || !chatType) {
+      return res.status(400).json({
         success: false,
-        message: error.message || "Unable to upload media",
+        message: "roomId and chatType are required",
       });
     }
-  },
-);
+    if (caption.length > 2000) {
+      return res.status(400).json({ success: false, message: "Caption is too long" });
+    }
+    let otherEmail = null;
+    if (chatType === "personal") {
+      const parts = roomId.split("::").map(normalizeEmail).filter(Boolean);
+      if (parts.length !== 2 || !parts.includes(req.user.email)) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not allowed to upload to this personal room",
+        });
+      }
+      const [firstUser, secondUser] = parts;
+      if (createPersonalRoomId(firstUser, secondUser) !== roomId) {
+        return res.status(400).json({ success: false, message: "Invalid personal room ID" });
+      }
+      const users = await User.countDocuments({ email: { $in: parts } });
+      if (users !== 2) {
+        return res.status(400).json({
+          success: false,
+          message: "Both users must exist before media can be shared",
+        });
+      }
+      otherEmail = parts.find((part) => part !== req.user.email) || null;
+    } else if (chatType === "group") {
+      if (!groupId) {
+        return res.status(400).json({
+          success: false,
+          message: "groupId is required for a group upload",
+        });
+      }
+      const group = await Group.findOne({
+        _id: groupId,
+        roomId,
+        members: req.user.userId,
+      }).select("_id");
+      if (!group) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not allowed to upload to this group",
+        });
+      }
+    } else {
+      return res.status(400).json({ success: false, message: "Invalid chat type" });
+    }
+    // Approval/trial enforcement - media counts as a trial message just like text.
+    const sender = await User.findById(req.user.userId);
+    const permission = canSendMessage(sender, { chatType, otherEmail });
+    if (!permission.allowed) {
+      return res.status(403).json({
+        success: false,
+        restricted: true,
+        message: permission.reason,
+        trial: trialSummary(sender),
+      });
+    }
+    const media = await uploadMedia(req.file);
+    const message = await Message.create({
+      chatType,
+      roomId,
+      groupId: groupId || null,
+      sender: req.user.userId,
+      text: caption,
+      media,
+    });
+    await message.populate("sender", "name email");
+    // The HTTP upload finishes first. Then Socket.IO delivers the media message
+    // only to the relevant personal/group room.
+    io.to(roomId).emit("new_message", message);
+    notifyNewMessage(message).catch((error) => console.error("Push notify error:", error.message));
+    await consumeTrialMessageIfNeeded(sender);
+    const trial = trialSummary(sender);
+    io.to(`user:${sender._id}`).emit("trial_update", trial);
+    return res.status(201).json({ success: true, message, trial });
+  } catch (error) {
+    console.error("Media upload error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Unable to upload media",
+    });
+  }
+});
 // Convert upload middleware errors into predictable JSON for the frontend.
 app.use((error, req, res, next) => {
   if (!error) return next();
@@ -1512,22 +1188,15 @@ app.use((error, req, res, next) => {
       });
     }
     if (error.code === "LIMIT_FILE_COUNT") {
-      return res
-        .status(400)
-        .json({ success: false, message: "Too many files selected" });
+      return res.status(400).json({ success: false, message: "Too many files selected" });
     }
     return res.status(400).json({ success: false, message: error.message });
   }
-  if (
-    error.message === "This file type is not supported" ||
-    error.message === "Profile photo must be an image"
-  ) {
+  if (error.message === "This file type is not supported" || error.message === "Profile photo must be an image") {
     return res.status(415).json({ success: false, message: error.message });
   }
   console.error("Unhandled request error:", error);
-  return res
-    .status(500)
-    .json({ success: false, message: "Internal server error" });
+  return res.status(500).json({ success: false, message: "Internal server error" });
 });
 // ---------------- NEXT.JS PAGE RENDERING ----------------
 // Anything that isn't one of the API routes above (every page route, static
@@ -1551,9 +1220,7 @@ io.use((socket, next) => {
   }
 });
 io.on("connection", async (socket) => {
-  console.log(
-    `Authenticated socket connected: ${socket.id} | ${socket.data.user.email}`,
-  );
+  console.log(`Authenticated socket connected: ${socket.id} | ${socket.data.user.email}`);
   // A private per-user room lets the backend push approval/trial updates to
   // every tab/device this user has open, without needing to know socket IDs.
   socket.join(`user:${socket.data.user.userId}`);
@@ -1582,14 +1249,9 @@ nextApp
         console.log("MongoDB connected successfully");
         startArchiveJob();
       })
-      .catch((error) =>
-        console.error("MongoDB connection error:", error.message),
-      );
-
+      .catch((error) => console.error("MongoDB connection error:", error.message));
     httpServer.listen(PORT, "0.0.0.0", () => {
-      console.log(
-        `Server running on port ${PORT} (Next.js + API + Socket.IO, single process)`,
-      );
+      console.log(`Server running on port ${PORT} (Next.js + API + Socket.IO, single process)`);
     });
   })
   .catch((error) => {
