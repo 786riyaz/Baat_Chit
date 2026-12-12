@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-
 const passwordResetSchema = new mongoose.Schema(
 {
 user: {
@@ -27,8 +26,6 @@ default: false
 },
 { timestamps: true }
 );
-
 // MongoDB TTL index: documents are automatically deleted once expiresAt passes.
 passwordResetSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-
 module.exports = mongoose.model("PasswordReset", passwordResetSchema);

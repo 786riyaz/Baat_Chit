@@ -40,7 +40,7 @@ style={{
 position: "fixed",
 left: 12,
 right: 12,
-bottom: 12,
+top: "calc(12px + env(safe-area-inset-top, 0px))",
 zIndex: 1000,
 maxWidth: 420,
 margin: "0 auto",

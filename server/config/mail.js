@@ -1,7 +1,5 @@
 const nodemailer = require("nodemailer");
-
 let cachedTransporter = null;
-
 function isMailConfigured() {
 return Boolean(
 process.env.SMTP_HOST &&
@@ -10,7 +8,6 @@ process.env.SMTP_USER &&
 process.env.SMTP_PASS
 );
 }
-
 function getTransporter() {
 if (!isMailConfigured()) {
 throw new Error(
@@ -30,5 +27,4 @@ pass: process.env.SMTP_PASS
 });
 return cachedTransporter;
 }
-
 module.exports = { getTransporter, isMailConfigured };

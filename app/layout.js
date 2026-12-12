@@ -26,6 +26,7 @@ appleWebApp: { capable: true, title: "Baat-Chit", statusBarStyle: "black-translu
 export const viewport = {
 width: "device-width",
 initialScale: 1,
+viewportFit: "cover",
 themeColor: "#14232b",
 interactiveWidget: "resizes-content"
 };
@@ -39,6 +40,8 @@ try {
 var stored = window.localStorage.getItem("chatapp_theme");
 var theme = stored === "light" ? "light" : "dark";
 document.documentElement.setAttribute("data-theme", theme);
+var m = document.querySelector('meta[name="theme-color"]');
+if (m) m.setAttribute("content", theme === "light" ? "#ffffff" : "#14232b");
 } catch (e) {
 document.documentElement.setAttribute("data-theme", "dark");
 }

@@ -2,7 +2,7 @@
 
 Both symptoms you screenshotted - the message box hidden behind the
 keyboard, and the contact name disappearing when scrolling - trace back to
-the same root cause: `100vh` does not reliably track the *actual* visible
+the same root cause: `100vh` does not reliably track the _actual_ visible
 viewport on mobile. It's based on the largest possible viewport (address
 bar collapsed), so whenever the address bar is showing or the on-screen
 keyboard is open, a `100vh` container is taller than what's actually
@@ -11,16 +11,13 @@ visible on screen.
 ## Two-part fix
 
 **1. `interactive-widget=resizes-content` (`app/layout.js`)**
-
-Chrome on Android defaults to *overlaying* the keyboard on top of the page
+Chrome on Android defaults to _overlaying_ the keyboard on top of the page
 without resizing the layout viewport - so nothing sized with `vh` shrinks
 when the keyboard opens, and the input box ends up underneath it. This
 viewport meta setting forces the classic/expected behavior: the visible
 viewport actually shrinks when the keyboard opens, which the next fix can
 then correctly respond to.
-
 **2. `100dvh` instead of `100vh` (`app/globals.css`)**
-
 `dvh` (dynamic viewport height) continuously tracks the current visible
 viewport rather than the largest possible one - so it correctly shrinks for
 both the keyboard and the address bar showing/hiding during scroll.
@@ -28,7 +25,6 @@ Applied to every full-viewport-height container: `.chat-shell`,
 `.auth-layout`, `.profile-shell`, `.page-loader`. Kept the `vh` line first
 in each case as a fallback for the rare browser without `dvh` support - it
 just gets overridden by the `dvh` line wherever that's supported.
-
 This is what fixes the disappearing header too: previously, when the actual
 visible viewport was smaller than the `100vh` the layout assumed, the whole
 `.chat-shell` (including the header) was taller than the screen, so the
