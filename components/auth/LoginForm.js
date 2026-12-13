@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { login } from "../../services/auth";
 import { useAuth } from "../../hooks/useAuth";
+import PasswordInput from "../common/PasswordInput";
 export default function LoginForm() {
 const [loginValue, setLoginValue] = useState("");
 const [password, setPassword] = useState("");
@@ -44,9 +45,8 @@ required
 </div>
 <div className="field">
 <label htmlFor="password">Password</label>
-<input
+<PasswordInput
 id="password"
-type="password"
 value={password}
 onChange={(event) => setPassword(event.target.value)}
 autoComplete="current-password"

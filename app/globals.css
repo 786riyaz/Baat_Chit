@@ -1603,3 +1603,30 @@ width: 100%;
 flex: 1;
 }
 }
+
+/* ---------- Password visibility toggle ---------- */
+.password-wrap {
+position: relative;
+}
+.password-wrap input {
+padding-right: 46px;
+}
+.password-toggle {
+position: absolute;
+top: 50%;
+right: 4px;
+transform: translateY(-50%);
+width: 38px;
+height: 38px;
+display: inline-flex;
+align-items: center;
+justify-content: center;
+background: transparent;
+border: none;
+border-radius: 8px;
+color: var(--text-muted);
+}
+.password-toggle:hover {
+color: var(--text);
+background: var(--line);
+}
