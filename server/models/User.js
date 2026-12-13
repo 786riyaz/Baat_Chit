@@ -1,7 +1,5 @@
 const mongoose = require("mongoose");
-
 const DEFAULT_TRIAL_LIMIT = Number(process.env.FREE_MESSAGE_LIMIT) || 10;
-
 const userSchema = new mongoose.Schema(
 {
 name: {
@@ -26,7 +24,6 @@ password: {
 type: String,
 required: true
 },
-
 // ---- Exercise 20: profile management ----
 profilePhoto: {
 type: String,
@@ -43,7 +40,6 @@ type: String,
 enum: ["everyone", "nobody"],
 default: "everyone"
 },
-
 // ---- Exercise 21: online presence / last seen ----
 isOnline: {
 type: Boolean,
@@ -53,7 +49,6 @@ lastSeen: {
 type: Date,
 default: null
 },
-
 // ---- Exercise 19: approval / free-trial system ----
 role: {
 type: String,
@@ -78,8 +73,6 @@ min: 0
 },
 { timestamps: true }
 );
-
 userSchema.index({ role: 1 });
 userSchema.index({ approvalStatus: 1 });
-
 module.exports = mongoose.model("User", userSchema);

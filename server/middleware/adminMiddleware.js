@@ -1,6 +1,5 @@
 const User = require("../models/User");
 const { ensureAdminRoleSynced } = require("../services/approvalService");
-
 // Runs after authenticateToken. Never trusts a role claim from the JWT/frontend;
 // always re-checks the current role in the database, and self-heals it if
 // ADMIN_EMAIL was set/changed after this account already existed.
@@ -30,5 +29,4 @@ message: "Internal server error"
 });
 }
 }
-
 module.exports = requireAdmin;
