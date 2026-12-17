@@ -35,12 +35,14 @@ async function uploadMedia(file, folder = "chat-media") {
 ensureConfigured();
 const day = new Date().toISOString().slice(0, 10);
 const id = crypto.randomUUID();
-// Images/video/audio get a clean id; documents (raw files) keep their
-// original name so the extension survives in the delivery URL.
+// Images/video/audio get a clean id. Documents (PDF, Office, zip, text) are
+// uploaded as "raw" files and keep their original name, so the extension
+// survives in the URL and PDFs are not treated as images (which broke
+// opening them and is blocked on free accounts).
 const publicId = isMediaMime(file.mimetype) ? id : `${id}-${sanitizeFileName(file.originalname)}`;
 const result = await new Promise((resolve, reject) => {
 const stream = cloudinary.uploader.upload_stream(
-{ folder: `${folder}/${day}`, public_id: publicId, resource_type: "auto" },
+{ folder: `${folder}/${day}`, public_id: publicId, resource_type: isMediaMime(file.mimetype) ? "auto" : "raw" },
 (error, uploaded) => (error ? reject(error) : resolve(uploaded))
 );
 stream.end(file.buffer);

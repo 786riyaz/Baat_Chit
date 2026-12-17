@@ -40,6 +40,11 @@ try {
 var stored = window.localStorage.getItem("chatapp_theme");
 var theme = stored === "light" ? "light" : "dark";
 document.documentElement.setAttribute("data-theme", theme);
+var bg = JSON.parse(window.localStorage.getItem("chatapp_chat_bg") || "null");
+if (bg && bg.id !== "whatsapp") {
+document.documentElement.style.setProperty("--chat-bg-dark", bg.dark);
+document.documentElement.style.setProperty("--chat-bg-light", bg.light);
+}
 var m = document.querySelector('meta[name="theme-color"]');
 if (m) m.setAttribute("content", theme === "light" ? "#ffffff" : "#14232b");
 } catch (e) {

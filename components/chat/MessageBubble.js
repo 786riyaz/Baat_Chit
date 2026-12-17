@@ -4,6 +4,7 @@ import { formatTime } from "../../utils/time";
 import { previewText } from "../../utils/messagePreview";
 import { IconCheck, IconCheckDouble, IconFile, IconReply } from "../common/Icons";
 import ImageViewer from "./ImageViewer";
+import { optimizedImageUrl } from "../../utils/imageCompress";
 const SWIPE_TRIGGER = 56;
 const SWIPE_MAX = 80;
 function MediaContent({ media }) {
@@ -13,7 +14,7 @@ if (media.mimeType?.startsWith("image/")) {
 return (
 <>
 <img
-src={media.url}
+src={optimizedImageUrl(media.url)}
 alt={media.originalName || "image"}
 className="media-preview zoomable"
 loading="lazy"

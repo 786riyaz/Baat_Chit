@@ -3,6 +3,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { IconArrowDown, IconBack, IconChat, IconClose, IconPaperclip, IconReply, IconSend, IconSmile } from "../common/Icons";
 import { previewText } from "../../utils/messagePreview";
 import EmojiPicker from "./EmojiPicker";
+import ChatBackgroundPicker from "./ChatBackgroundPicker";
+import { compressImage } from "../../utils/imageCompress";
 import MessageBubble from "./MessageBubble";
 import MessagesSkeleton from "./MessagesSkeleton";
 import MessageReceiptModal from "./MessageReceiptModal";
@@ -186,7 +188,8 @@ setSending(true);
 try {
 if (pendingFile) {
 setUploadProgress(0);
-await onSendMedia(pendingFile, draft.trim(), setUploadProgress, replyingTo?._id);
+const fileToSend = await compressImage(pendingFile);
+await onSendMedia(fileToSend, draft.trim(), setUploadProgress, replyingTo?._id);
 } else {
 await onSend(draft.trim(), replyingTo?._id);
 }
@@ -229,6 +232,7 @@ return (
 <div className="title">{title}</div>
 <div className={`subtitle ${online ? "is-online" : ""}`}>{subtitle}</div>
 </div>
+<ChatBackgroundPicker />
 </div>
 <div className="messages-scroll" ref={scrollRef} onScroll={handleScroll}>
 {messagesLoading ? (

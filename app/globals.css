@@ -1899,3 +1899,190 @@ width: 100%;
 padding: 8px 12px;
 }
 }
+
+/* =====================================================================
+WhatsApp-style chat palette (bubbles, chat canvas, header, composer).
+The chat background is user-selectable (palette button in the chat header)
+and stored per device; the bubble colours stay the WhatsApp greens.
+===================================================================== */
+:root {
+--chat-bg: var(--chat-bg-dark, #0b141a);
+--bubble-mine: #005c4b;
+--bubble-mine-text: #e9edef;
+--bubble-theirs: #202c33;
+--bubble-theirs-text: #e9edef;
+--bubble-meta: rgba(233, 237, 239, 0.68);
+--tick-read: #53bdeb;
+--quote-bar: #06cf9c;
+--quote-name-theirs: #06cf9c;
+--wa-panel: #202c33;
+--wa-input: #2a3942;
+--wa-green: #00a884;
+--on-wa-green: #0b141a;
+--sidebar-bg: #111b21;
+}
+[data-theme="light"] {
+--chat-bg: var(--chat-bg-light, #efeae2);
+--bubble-mine: #d9fdd3;
+--bubble-mine-text: #111b21;
+--bubble-theirs: #ffffff;
+--bubble-theirs-text: #111b21;
+--bubble-meta: rgba(17, 27, 33, 0.62);
+--tick-read: #1c8fc9;
+--quote-bar: #06cf9c;
+--quote-name-theirs: #008069;
+--wa-panel: #f0f2f5;
+--wa-input: #ffffff;
+--wa-green: #008069;
+--on-wa-green: #ffffff;
+--sidebar-bg: #ffffff;
+}
+.messages-scroll {
+background-color: var(--chat-bg);
+}
+.message-row.mine .bubble {
+background: var(--bubble-mine);
+color: var(--bubble-mine-text);
+border-color: transparent;
+}
+.message-row.theirs .bubble {
+background: var(--bubble-theirs);
+color: var(--bubble-theirs-text);
+border-color: transparent;
+}
+.bubble .timestamp,
+.message-row.mine .bubble .timestamp {
+color: var(--bubble-meta);
+opacity: 1;
+}
+.bubble .sender-name {
+color: var(--quote-name-theirs);
+}
+.message-row.mine .message-ticks {
+color: var(--bubble-meta);
+}
+.message-row .message-ticks.read {
+color: var(--tick-read);
+}
+.reply-quote,
+.message-row.theirs .reply-quote {
+background: rgba(0, 0, 0, 0.2);
+border-left-color: var(--quote-bar);
+}
+[data-theme="light"] .reply-quote,
+[data-theme="light"] .message-row.theirs .reply-quote {
+background: rgba(17, 27, 33, 0.06);
+}
+.reply-quote-name {
+color: var(--quote-name-theirs);
+}
+.message-row.mine .reply-quote-name {
+color: var(--quote-name-theirs);
+opacity: 1;
+}
+[data-theme="dark"] .message-row.mine .reply-quote-name {
+color: #7df0cf;
+}
+.message-row.mine .media-file,
+.message-row.theirs .media-file {
+background: rgba(0, 0, 0, 0.16);
+}
+[data-theme="light"] .message-row .media-file {
+background: rgba(17, 27, 33, 0.06);
+}
+.date-sep span {
+background: var(--wa-panel);
+color: var(--text-muted);
+border-color: transparent;
+}
+.chat-header,
+.message-input-row,
+.reply-bar,
+.emoji-panel,
+.scroll-down-fab {
+background: var(--wa-panel);
+}
+.chat-header {
+--dot-ring: var(--wa-panel);
+}
+.message-input-row textarea {
+background: var(--wa-input);
+border-color: transparent;
+}
+.attach-btn {
+background: transparent;
+border-color: transparent;
+color: var(--text-muted);
+}
+.send-btn,
+.unread-badge {
+background: var(--wa-green);
+color: var(--on-wa-green);
+}
+.send-btn:hover:not(:disabled) {
+background: var(--wa-green);
+filter: brightness(1.1);
+}
+.reply-bar {
+border-left-color: var(--wa-green);
+color: var(--quote-name-theirs);
+}
+.sidebar-item.active {
+box-shadow: inset 3px 0 0 var(--wa-green);
+}
+/* ---------- Chat background picker ---------- */
+.chat-header-meta {
+flex: 1;
+}
+.bg-picker {
+position: relative;
+margin-left: auto;
+}
+.header-icon-btn {
+width: 40px;
+height: 40px;
+display: inline-flex;
+align-items: center;
+justify-content: center;
+background: transparent;
+border: none;
+border-radius: 50%;
+color: var(--text-muted);
+}
+.header-icon-btn:hover {
+background: var(--line);
+color: var(--text);
+}
+.bg-popover {
+position: absolute;
+top: calc(100% + 8px);
+right: 0;
+z-index: 20;
+width: 232px;
+padding: 12px;
+background: var(--panel);
+color: var(--text);
+border: 1px solid var(--line);
+border-radius: 14px;
+box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.bg-popover-title {
+font-size: 0.8rem;
+font-weight: 700;
+margin-bottom: 10px;
+}
+.bg-swatches {
+display: grid;
+grid-template-columns: repeat(4, 1fr);
+gap: 10px;
+}
+.bg-swatch {
+aspect-ratio: 1;
+border-radius: 50%;
+border: 2px solid var(--line);
+padding: 0;
+}
+.bg-swatch.active {
+border-color: var(--wa-green);
+box-shadow: 0 0 0 2px var(--wa-green);
+}
