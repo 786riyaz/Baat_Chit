@@ -3,6 +3,7 @@ import { ToastProvider } from "../hooks/useToast";
 import { AuthProvider } from "../hooks/useAuth";
 import { ThemeProvider } from "../hooks/useTheme";
 import PushNotifier from "../components/common/PushNotifier";
+import PwaUpdater from "../components/common/PwaUpdater";
 export const metadata = {
 title: "Chat",
 description: "Real-time chat",
@@ -52,14 +53,6 @@ document.documentElement.setAttribute("data-theme", "dark");
 }
 })();
 `;
-// Registers the PWA service worker (production only, after page load).
-const SW_REGISTER_SCRIPT = `
-if ("serviceWorker" in navigator) {
-window.addEventListener("load", function () {
-navigator.serviceWorker.register("/sw.js").catch(function () {});
-});
-}
-`;
 export default function RootLayout({ children }) {
 return (
 <html lang="en" data-theme="dark">
@@ -81,9 +74,7 @@ rel="stylesheet"
 </AuthProvider>
 </ToastProvider>
 </ThemeProvider>
-{process.env.NODE_ENV === "production" && (
-<script dangerouslySetInnerHTML={{ __html: SW_REGISTER_SCRIPT }} />
-)}
+<PwaUpdater />
 </body>
 </html>
 );

@@ -27,6 +27,8 @@ default: "",
 trim: true,
 maxlength: 2000
 },
+// Photos sent together share an albumId and render as one gallery.
+albumId: { type: String, default: null, index: true },
 // Message this one is replying to (same room). Populated on read.
 replyTo: {
 type: mongoose.Schema.Types.ObjectId,

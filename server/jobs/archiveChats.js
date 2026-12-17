@@ -33,6 +33,7 @@ groupId: message.groupId || null,
 sender: message.sender,
 text: message.text || "",
 media: message.media || {},
+albumId: message.albumId || null,
 originalCreatedAt: message.createdAt,
 originalUpdatedAt: message.updatedAt,
 archivedAt: new Date()

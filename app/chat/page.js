@@ -48,7 +48,13 @@ const historyPushedRef = useRef(false);
 const messageCacheRef = useRef(new Map());
 const pendingSendsRef = useRef(new Map());
 const [uploadProgress, setUploadProgress] = useState({});
+const [unreadInfo, setUnreadInfo] = useState(null);
+const messagesRef = useRef([]);
+const pagingRef = useRef({ cursor: null, hasMore: false });
+const uploadChainRef = useRef(Promise.resolve());
 activeChatRef.current = activeChat;
+messagesRef.current = messages;
+pagingRef.current = { cursor: nextCursor, hasMore };
 const canUseGroups = user.role === "admin" || user.approvalStatus === "approved";
 // The admin's chat is always pinned at the top so a brand-new user (who
 // has no message history and doesn't know the admin's email) can still
@@ -306,6 +312,7 @@ const socket = getSocket();
 const { roomId } = nextActive;
 const cached = messageCacheRef.current.get(roomId);
 setActiveChat(nextActive);
+setUnreadInfo(null);
 setMessages(cached || []);
 setMessagesLoading(!cached);
 setNextCursor(null);
@@ -326,6 +333,20 @@ return;
 setMessages((prev) => [...(result.messages || []), ...prev.filter((item) => item.pending || item.failed)]);
 setNextCursor(result.nextCursor || null);
 setHasMore(Boolean(result.hasMore));
+// Where the "N unread messages" line goes: the first message from someone
+// else that this user had not read before opening the chat.
+const me = String(user.id);
+const list = result.messages || [];
+const firstUnread = list.findIndex(
+(item) =>
+!item.archived &&
+String(item.sender?._id || item.sender) !== me &&
+!(item.readBy || []).map(String).includes(me)
+);
+if (firstUnread >= 0) {
+const count = list.slice(firstUnread).filter((item) => String(item.sender?._id || item.sender) !== me).length;
+setUnreadInfo({ id: list[firstUnread]._id, count });
+}
 });
 }
 async function openPersonalChat(otherUser) {
@@ -418,6 +439,7 @@ settleSent(clientId, result.message);
 function sendMessage(text, replyToMessage) {
 const current = activeChatRef.current;
 if (!current) return;
+setUnreadInfo(null);
 const optimistic = makeOptimistic(current, { text, replyTo: replyToMessage || null });
 pendingSendsRef.current.set(optimistic._id, {
 kind: "text",
@@ -442,6 +464,7 @@ formData.append("chatType", entry.chatType);
 if (entry.chatType === "group") formData.append("groupId", entry.groupId);
 if (entry.caption) formData.append("caption", entry.caption);
 if (realId(entry.replyTo)) formData.append("replyTo", realId(entry.replyTo));
+if (entry.albumId) formData.append("albumId", entry.albumId);
 formData.append("clientId", clientId);
 const data = await uploadWithProgress("/api/media/upload", formData, (percent) =>
 setUploadProgress((prev) => ({ ...prev, [clientId]: percent }))
@@ -452,12 +475,13 @@ settleSent(clientId, data.message);
 markFailed(clientId, err.message || "Unable to send media");
 }
 }
-function sendMedia(file, caption, replyToMessage) {
+function queueMedia(file, caption, replyToMessage, albumId) {
 const current = activeChatRef.current;
 if (!current) return;
 const previewUrl = URL.createObjectURL(file);
 const optimistic = makeOptimistic(current, {
 text: caption || "",
+albumId: albumId || null,
 replyTo: replyToMessage || null,
 media: { url: previewUrl, mimeType: file.type, originalName: file.name, size: file.size }
 });
@@ -465,6 +489,7 @@ pendingSendsRef.current.set(optimistic._id, {
 kind: "media",
 file,
 caption,
+albumId: albumId || null,
 replyTo: replyToMessage || null,
 roomId: current.roomId,
 chatType: current.chatType,
@@ -472,7 +497,27 @@ groupId: current.chatType === "group" ? current.group._id : null,
 previewUrl
 });
 setMessages((prev) => [...prev, optimistic]);
-transmitMedia(optimistic._id);
+// One at a time, in order, so an album's photos keep their sequence.
+uploadChainRef.current = uploadChainRef.current.then(() => transmitMedia(optimistic._id));
+}
+// Accepts one file or several. Two or more photos become one album; the
+// caption goes on the last item and a reply quote on the first.
+function sendMedia(files, caption, replyToMessage) {
+const list = Array.isArray(files) ? files : [files];
+if (list.length === 0) return;
+setUnreadInfo(null);
+const images = list.filter((file) => file.type.startsWith("image/"));
+const others = list.filter((file) => !file.type.startsWith("image/"));
+const albumId = images.length > 1 ? `alb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` : null;
+const ordered = [...images, ...others];
+ordered.forEach((file, index) => {
+queueMedia(
+file,
+index === ordered.length - 1 ? caption : "",
+index === 0 ? replyToMessage : null,
+albumId && file.type.startsWith("image/") ? albumId : null
+);
+});
 }
 function retryMessage(clientId) {
 const entry = pendingSendsRef.current.get(clientId);
@@ -488,6 +533,34 @@ else transmitText(clientId);
 function discardMessage(clientId) {
 releasePending(clientId);
 setMessages((prev) => prev.filter((item) => item._id !== clientId));
+}
+// Search jump: keep loading older pages until the target message exists.
+async function ensureMessageLoaded(result) {
+const current = activeChatRef.current;
+if (!current) return;
+const targetTime = new Date(result.createdAt).getTime();
+let { cursor, hasMore: more } = pagingRef.current;
+let oldest = messagesRef.current[0] ? new Date(messagesRef.current[0].createdAt).getTime() : Infinity;
+let guard = 0;
+while (more && cursor && oldest > targetTime && guard < 40) {
+guard += 1;
+try {
+const data = await api.get(`/api/messages/${encodeURIComponent(current.roomId)}?limit=100&cursor=${encodeURIComponent(cursor)}`);
+const older = data.messages || [];
+if (older.length === 0) break;
+setMessages((prev) => {
+const known = new Set(prev.map((item) => String(item._id)));
+return [...older.filter((item) => !known.has(String(item._id))), ...prev];
+});
+cursor = data.nextCursor || null;
+more = Boolean(data.hasMore);
+oldest = new Date(older[0].createdAt).getTime();
+setNextCursor(cursor);
+setHasMore(more);
+} catch {
+break;
+}
+}
 }
 async function searchByEmail(email) {
 const data = await api.get(`/api/users/exists?email=${encodeURIComponent(email)}`);
@@ -546,6 +619,8 @@ onSendMedia={sendMedia}
 onRetry={retryMessage}
 onDiscard={discardMessage}
 uploadPercents={uploadProgress}
+unreadInfo={unreadInfo}
+onEnsureLoaded={ensureMessageLoaded}
 onLoadMore={loadMoreMessages}
 onBack={handleBack}
 />

@@ -18,6 +18,7 @@ const { uploadAvatar } = require("./server/middleware/uploadAvatar");
 const { uploadMedia } = require("./server/services/mediaStorage");
 const createAdminStorageRoutes = require("./server/routes/adminStorageRoutes");
 const { REPLY_POPULATE, resolveReplyTo } = require("./server/utils/replies");
+const { markDelivered } = require("./server/socket/handlers/receipts");
 const { sendPasswordResetEmail } = require("./server/services/mailService");
 const { isMailConfigured } = require("./server/config/mail");
 const { createRateLimiter } = require("./server/utils/rateLimiter");
@@ -655,6 +656,32 @@ console.error("Message pagination error:", error);
 return res
 .status(500)
 .json({ success: false, message: "Unable to load messages" });
+}
+});
+// Search inside one conversation (active + archived history).
+app.get("/api/messages/:roomId/search", authenticateToken, async (req, res) => {
+try {
+const { roomId } = req.params;
+if (!(await canAccessRoom(req.user, roomId))) {
+return res.status(403).json({ success: false, message: "You are not allowed to view this room" });
+}
+const q = String(req.query.q || "").trim().slice(0, 100);
+if (q.length < 2) return res.json({ success: true, results: [] });
+const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+const [live, archived] = await Promise.all([
+Message.find({ roomId, text: pattern }).select("_id text createdAt sender").sort({ createdAt: -1 }).limit(100),
+ArchivedChat.find({ roomId, text: pattern }).select("originalMessageId text originalCreatedAt sender").sort({ originalCreatedAt: -1 }).limit(100)
+]);
+const results = [
+...live.map((m) => ({ _id: m._id, text: m.text, createdAt: m.createdAt })),
+...archived.map((m) => ({ _id: m.originalMessageId, text: m.text, createdAt: m.originalCreatedAt }))
+]
+.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+.slice(0, 100);
+return res.json({ success: true, results });
+} catch (error) {
+console.error("Message search error:", error);
+return res.status(500).json({ success: false, message: "Unable to search messages" });
 }
 });
 // ---------------- GROUPS ----------------
@@ -1483,6 +1510,7 @@ groupId: groupId || null,
 sender: req.user.userId,
 text: caption,
 media,
+albumId: typeof req.body.albumId === "string" ? req.body.albumId.slice(0, 64) : null,
 replyTo: await resolveReplyTo(roomId, req.body.replyTo),
 });
 await message.populate("sender", "name email");
@@ -1491,6 +1519,9 @@ await message.populate(REPLY_POPULATE);
 // only to the relevant personal/group room.
 io.to(roomId).emit("new_message", { ...message.toJSON(), clientId: req.body.clientId || null });
 notifyNewMessage(message).catch((error) => console.error("Push notify error:", error.message));
+// Media messages were never marked delivered, so their ticks stayed single
+// until the recipient opened the chat.
+await markDelivered(io, message);
 await consumeTrialMessageIfNeeded(sender);
 const trial = trialSummary(sender);
 io.to(`user:${sender._id}`).emit("trial_update", trial);

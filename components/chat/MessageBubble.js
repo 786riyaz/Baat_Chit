@@ -4,9 +4,28 @@ import { formatTime } from "../../utils/time";
 import { previewText } from "../../utils/messagePreview";
 import { IconAlert, IconCheck, IconCheckDouble, IconClock, IconFile, IconReply } from "../common/Icons";
 import ImageViewer from "./ImageViewer";
+import AlbumGrid from "./AlbumGrid";
 import { optimizedImageUrl } from "../../utils/imageCompress";
 const SWIPE_TRIGGER = 56;
 const SWIPE_MAX = 80;
+const STATUS_RANK = { sent: 0, delivered: 1, read: 2 };
+// Wraps search matches in <mark> so they stand out inside the bubble.
+function HighlightedText({ text, query }) {
+if (!query) return text;
+const lower = text.toLowerCase();
+const needle = query.toLowerCase();
+const parts = [];
+let cursor = 0;
+let at = lower.indexOf(needle);
+while (at !== -1) {
+if (at > cursor) parts.push(text.slice(cursor, at));
+parts.push(<mark key={at}>{text.slice(at, at + needle.length)}</mark>);
+cursor = at + needle.length;
+at = lower.indexOf(needle, cursor);
+}
+if (cursor < text.length) parts.push(text.slice(cursor));
+return parts;
+}
 function MediaContent({ media }) {
 const [viewing, setViewing] = useState(false);
 const [loaded, setLoaded] = useState(false);
@@ -65,9 +84,30 @@ onReply,
 onJumpTo,
 onRetry,
 onDiscard,
-uploadPercent
+uploadPercents,
+albumMessages,
+highlight
 }) {
-const unsent = Boolean(message.pending || message.failed);
+// An album is several photo messages shown as one bubble; `message` is the
+// first one and `items` all of them (a normal message is a list of one).
+const items = albumMessages && albumMessages.length > 1 ? albumMessages : [message];
+const isAlbum = items.length > 1;
+const lastItem = items[items.length - 1];
+const failedItems = items.filter((item) => item.failed);
+const anyPending = items.some((item) => item.pending);
+const unsent = anyPending || failedItems.length > 0;
+const uploadPercent = uploadPercents ? uploadPercents[message._id] : undefined;
+const [albumViewer, setAlbumViewer] = useState(null);
+let displayStatus = lastItem.status;
+if (failedItems.length) displayStatus = "failed";
+else if (anyPending) displayStatus = "pending";
+else if (isAlbum) {
+displayStatus = items.reduce(
+(lowest, item) => (STATUS_RANK[item.status] < STATUS_RANK[lowest] ? item.status : lowest),
+lastItem.status || "sent"
+);
+}
+const captionText = isAlbum ? [...items].reverse().find((item) => item.text)?.text || "" : message.text;
 const replyHandler = unsent || message.archived ? undefined : onReply;
 const canShowReceipts = isMine && showSenderName && !message.archived && Boolean(onShowReceipts);
 const rowRef = useRef(null);
@@ -121,8 +161,8 @@ const quotedIsMine = quoted && String(quoted.sender?._id || quoted.sender) === S
 return (
 <div
 ref={rowRef}
-data-msg-id={message._id}
-className={`message-row ${isMine ? "mine" : "theirs"} ${grouped ? "grouped" : ""} ${message.pending ? "pending" : ""} ${message.failed ? "failed" : ""}`}
+data-msg-ids={items.map((item) => item._id).join(" ")}
+className={`message-row ${isMine ? "mine" : "theirs"} ${grouped ? "grouped" : ""} ${anyPending ? "pending" : ""} ${failedItems.length ? "failed" : ""}`}
 onTouchStart={handleTouchStart}
 onTouchMove={handleTouchMove}
 onTouchEnd={handleTouchEnd}
@@ -145,27 +185,40 @@ onClick={() => onJumpTo && onJumpTo(quoted._id)}
 <span className="reply-quote-text">{previewText(quoted)}</span>
 </button>
 )}
+{isAlbum ? (
+<>
+<AlbumGrid items={items} uploadPercents={uploadPercents} onOpen={(index) => setAlbumViewer(index)} />
+{albumViewer !== null && (
+<ImageViewer
+images={items.map((item) => ({ src: item.media.url, name: item.media.originalName }))}
+startIndex={albumViewer}
+onClose={() => setAlbumViewer(null)}
+/>
+)}
+</>
+) : (
 <MediaContent media={message.media} />
-{message.pending && message.media && typeof uploadPercent === "number" && (
+)}
+{!isAlbum && message.pending && message.media && typeof uploadPercent === "number" && (
 <div className="upload-bar" role="progressbar" aria-valuenow={uploadPercent} aria-valuemin={0} aria-valuemax={100}>
 <div className="upload-bar-fill" style={{ width: `${uploadPercent}%` }} />
 </div>
 )}
-{message.text && <div>{message.text}</div>}
+{captionText && <div><HighlightedText text={captionText} query={highlight} /></div>}
 <div className="timestamp">
-{formatTime(message.createdAt)}
+{formatTime(lastItem.createdAt)}
 {isMine && (
 <StatusTicks
-status={message.status}
+status={displayStatus}
 onClick={canShowReceipts ? () => onShowReceipts(message) : undefined}
 />
 )}
 </div>
-{message.failed && (
+{failedItems.length > 0 && (
 <div className="send-failed">
-<span>Not sent</span>
-<button type="button" onClick={() => onRetry && onRetry(message._id)}>Retry</button>
-<button type="button" onClick={() => onDiscard && onDiscard(message._id)}>Delete</button>
+<span>{isAlbum ? `${failedItems.length} not sent` : "Not sent"}</span>
+<button type="button" onClick={() => failedItems.forEach((item) => onRetry && onRetry(item._id))}>Retry</button>
+<button type="button" onClick={() => failedItems.forEach((item) => onDiscard && onDiscard(item._id))}>Delete</button>
 </div>
 )}
 </div>

@@ -12,6 +12,7 @@ groupId: message.groupId,
 sender: message.sender,
 text: message.text,
 media: message.media,
+albumId: message.albumId || null,
 createdAt: message.originalCreatedAt,
 updatedAt: message.originalUpdatedAt,
 // Archived messages predate receipt tracking - treat them as fully read
