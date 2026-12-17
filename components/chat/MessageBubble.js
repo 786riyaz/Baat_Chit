@@ -2,13 +2,14 @@
 import { useRef, useState } from "react";
 import { formatTime } from "../../utils/time";
 import { previewText } from "../../utils/messagePreview";
-import { IconCheck, IconCheckDouble, IconFile, IconReply } from "../common/Icons";
+import { IconAlert, IconCheck, IconCheckDouble, IconClock, IconFile, IconReply } from "../common/Icons";
 import ImageViewer from "./ImageViewer";
 import { optimizedImageUrl } from "../../utils/imageCompress";
 const SWIPE_TRIGGER = 56;
 const SWIPE_MAX = 80;
 function MediaContent({ media }) {
 const [viewing, setViewing] = useState(false);
+const [loaded, setLoaded] = useState(false);
 if (!media || !media.url) return null;
 if (media.mimeType?.startsWith("image/")) {
 return (
@@ -16,8 +17,10 @@ return (
 <img
 src={optimizedImageUrl(media.url)}
 alt={media.originalName || "image"}
-className="media-preview zoomable"
+className={`media-preview zoomable ${loaded ? "" : "media-loading skeleton"}`}
 loading="lazy"
+onLoad={() => setLoaded(true)}
+onError={() => setLoaded(true)}
 onClick={() => setViewing(true)}
 />
 {viewing && <ImageViewer src={media.url} name={media.originalName} onClose={() => setViewing(false)} />}
@@ -34,6 +37,12 @@ return (
 );
 }
 function StatusTicks({ status, onClick }) {
+if (status === "pending") {
+return <span className="message-ticks pending" title="Sending..."><IconClock size={13} /></span>;
+}
+if (status === "failed") {
+return <span className="message-ticks failed" title="Not sent"><IconAlert size={14} /></span>;
+}
 const marks = !status || status === "sent" ? <IconCheck size={14} /> : <IconCheckDouble size={16} />;
 const className = `message-ticks ${status === "read" ? "read" : ""}`;
 if (onClick) {
@@ -53,8 +62,13 @@ grouped,
 currentUserId,
 onShowReceipts,
 onReply,
-onJumpTo
+onJumpTo,
+onRetry,
+onDiscard,
+uploadPercent
 }) {
+const unsent = Boolean(message.pending || message.failed);
+const replyHandler = unsent || message.archived ? undefined : onReply;
 const canShowReceipts = isMine && showSenderName && !message.archived && Boolean(onShowReceipts);
 const rowRef = useRef(null);
 const touchRef = useRef(null);
@@ -68,7 +82,7 @@ row.style.transform = value ? `translateX(${value}px)` : "";
 row.style.setProperty("--pull", String(value));
 }
 function handleTouchStart(event) {
-if (!onReply || message.archived || event.touches.length !== 1) return;
+if (!replyHandler || event.touches.length !== 1) return;
 const touch = event.touches[0];
 touchRef.current = { x: touch.clientX, y: touch.clientY, active: false, fired: false };
 }
@@ -100,7 +114,7 @@ const state = touchRef.current;
 touchRef.current = null;
 if (!state || !state.active) return;
 setPull(0, true);
-if (state.fired) onReply(message);
+if (state.fired) replyHandler(message);
 }
 const quoted = message.replyTo;
 const quotedIsMine = quoted && String(quoted.sender?._id || quoted.sender) === String(currentUserId);
@@ -108,13 +122,13 @@ return (
 <div
 ref={rowRef}
 data-msg-id={message._id}
-className={`message-row ${isMine ? "mine" : "theirs"} ${grouped ? "grouped" : ""}`}
+className={`message-row ${isMine ? "mine" : "theirs"} ${grouped ? "grouped" : ""} ${message.pending ? "pending" : ""} ${message.failed ? "failed" : ""}`}
 onTouchStart={handleTouchStart}
 onTouchMove={handleTouchMove}
 onTouchEnd={handleTouchEnd}
 onTouchCancel={handleTouchEnd}
 >
-{onReply && !message.archived && (
+{replyHandler && (
 <span className="swipe-reply-icon" aria-hidden="true"><IconReply size={18} /></span>
 )}
 <div className="bubble">
@@ -132,6 +146,11 @@ onClick={() => onJumpTo && onJumpTo(quoted._id)}
 </button>
 )}
 <MediaContent media={message.media} />
+{message.pending && message.media && typeof uploadPercent === "number" && (
+<div className="upload-bar" role="progressbar" aria-valuenow={uploadPercent} aria-valuemin={0} aria-valuemax={100}>
+<div className="upload-bar-fill" style={{ width: `${uploadPercent}%` }} />
+</div>
+)}
 {message.text && <div>{message.text}</div>}
 <div className="timestamp">
 {formatTime(message.createdAt)}
@@ -142,9 +161,16 @@ onClick={canShowReceipts ? () => onShowReceipts(message) : undefined}
 />
 )}
 </div>
+{message.failed && (
+<div className="send-failed">
+<span>Not sent</span>
+<button type="button" onClick={() => onRetry && onRetry(message._id)}>Retry</button>
+<button type="button" onClick={() => onDiscard && onDiscard(message._id)}>Delete</button>
 </div>
-{onReply && !message.archived && (
-<button type="button" className="reply-btn" onClick={() => onReply(message)} aria-label="Reply" title="Reply">
+)}
+</div>
+{replyHandler && (
+<button type="button" className="reply-btn" onClick={() => replyHandler(message)} aria-label="Reply" title="Reply">
 <IconReply size={16} />
 </button>
 )}

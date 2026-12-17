@@ -4,7 +4,6 @@ import { IconArrowDown, IconBack, IconChat, IconClose, IconPaperclip, IconReply,
 import { previewText } from "../../utils/messagePreview";
 import EmojiPicker from "./EmojiPicker";
 import ChatBackgroundPicker from "./ChatBackgroundPicker";
-import { compressImage } from "../../utils/imageCompress";
 import MessageBubble from "./MessageBubble";
 import MessagesSkeleton from "./MessagesSkeleton";
 import MessageReceiptModal from "./MessageReceiptModal";
@@ -27,6 +26,9 @@ hasMore,
 loadingMore,
 onSend,
 onSendMedia,
+onRetry,
+onDiscard,
+uploadPercents,
 onLoadMore,
 onBack
 }) {
@@ -180,31 +182,21 @@ const file = event.target.files?.[0];
 if (file) setPendingFile(file);
 event.target.value = "";
 }
-async function handleSend(event) {
+function handleSend(event) {
 event.preventDefault();
-if (sending) return;
 if (!draft.trim() && !pendingFile) return;
-setSending(true);
-try {
-if (pendingFile) {
-setUploadProgress(0);
-const fileToSend = await compressImage(pendingFile);
-await onSendMedia(fileToSend, draft.trim(), setUploadProgress, replyingTo?._id);
-} else {
-await onSend(draft.trim(), replyingTo?._id);
-}
+const text = draft.trim();
+const file = pendingFile;
+const reply = replyingTo;
+// Clear the composer right away - the message shows up in the chat instantly
+// as "pending" and the page handles the actual sending.
 setDraft("");
 setPendingFile(null);
 setReplyingTo(null);
 setPredictions([]);
-// Belt-and-suspenders: even with the pointerdown fix on the send
-// button, make sure focus (and therefore the keyboard) ends up back
-// on the textarea once sending completes.
+if (file) onSendMedia(file, text, reply);
+else onSend(text, reply);
 textareaRef.current?.focus();
-} finally {
-setSending(false);
-setUploadProgress(null);
-}
 }
 if (!activeChat) {
 return (
@@ -266,6 +258,9 @@ showSenderName={activeChat.chatType === "group"}
 grouped={isGrouped}
 currentUserId={user.id}
 onReply={handleReply}
+onRetry={onRetry}
+onDiscard={onDiscard}
+uploadPercent={uploadPercents ? uploadPercents[message._id] : undefined}
 onJumpTo={jumpToMessage}
 onShowReceipts={activeChat.chatType === "group" ? (msg) => setReceiptMessageId(msg._id) : undefined}
 />

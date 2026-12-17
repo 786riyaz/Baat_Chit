@@ -27,7 +27,7 @@ export const viewport = {
 width: "device-width",
 initialScale: 1,
 viewportFit: "cover",
-themeColor: "#14232b",
+themeColor: "#111b21",
 interactiveWidget: "resizes-content"
 };
 // Runs before React hydrates, so the correct theme is set on <html> before
@@ -46,7 +46,7 @@ document.documentElement.style.setProperty("--chat-bg-dark", bg.dark);
 document.documentElement.style.setProperty("--chat-bg-light", bg.light);
 }
 var m = document.querySelector('meta[name="theme-color"]');
-if (m) m.setAttribute("content", theme === "light" ? "#ffffff" : "#14232b");
+if (m) m.setAttribute("content", theme === "light" ? "#ffffff" : "#111b21");
 } catch (e) {
 document.documentElement.setAttribute("data-theme", "dark");
 }

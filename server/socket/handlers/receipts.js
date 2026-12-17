@@ -49,6 +49,37 @@ await Message.updateMany(
 io.to(roomId).emit("messages_read", { roomId, readerId: userId, messageIds: ids });
 return { updated: ids.length };
 }
+// A user who was offline when messages arrived is "delivered" the moment
+// their client connects (WhatsApp behaviour) - not only once they open the
+// chat. Without this the sender's ticks stayed single until the recipient
+// opened that exact conversation.
+async function markBacklogDelivered(io, userId, roomIds) {
+try {
+if (!roomIds || roomIds.length === 0) return;
+const pending = await Message.find({
+roomId: { $in: roomIds },
+sender: { $ne: userId },
+deliveredTo: { $ne: userId }
+})
+.select("_id")
+.limit(500);
+if (pending.length === 0) return;
+const ids = pending.map((message) => message._id);
+await Message.updateMany({ _id: { $in: ids } }, { $addToSet: { deliveredTo: userId } });
+const updated = await Message.find({ _id: { $in: ids } }).select("roomId deliveredTo readBy");
+updated.forEach((message) => {
+io.to(message.roomId).emit("message_status_update", {
+messageId: message._id,
+roomId: message.roomId,
+status: message.status,
+deliveredTo: message.deliveredTo,
+readBy: message.readBy
+});
+});
+} catch (error) {
+console.error("markBacklogDelivered error:", error.message);
+}
+}
 function registerReceiptHandlers(io, socket) {
 socket.on("mark_read", async (payload = {}, callback) => {
 try {
@@ -62,4 +93,4 @@ callback?.({ success: false, message: "Unable to mark messages as read" });
 }
 });
 }
-module.exports = { registerReceiptHandlers, markDelivered, markRoomRead };
+module.exports = { registerReceiptHandlers, markDelivered, markRoomRead, markBacklogDelivered };

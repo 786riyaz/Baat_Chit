@@ -60,7 +60,29 @@ load();
 showToast(err.message || "Unable to delete file", "error");
 }
 }
-if (loading && !info) return <div className="sidebar-empty" style={{ color: "var(--text-muted)" }}>Loading storage...</div>;
+if (loading && !info) {
+return (
+<div className="storage-panel" aria-busy="true">
+<div className="storage-providers">
+{[0, 1].map((index) => (
+<div key={index} className="provider-card">
+<div className="skeleton skeleton-line" style={{ width: "50%", height: 16, marginBottom: 10 }} />
+<div className="skeleton skeleton-line" style={{ width: "70%" }} />
+</div>
+))}
+</div>
+{[0, 1, 2].map((index) => (
+<div key={index} className="media-row" style={{ marginBottom: 8 }}>
+<div className="skeleton media-thumb" />
+<div className="user-row-info" style={{ flex: 1 }}>
+<div className="skeleton skeleton-line" style={{ width: "60%", marginBottom: 8 }} />
+<div className="skeleton skeleton-line" style={{ width: "40%" }} />
+</div>
+</div>
+))}
+</div>
+);
+}
 return (
 <div className="storage-panel">
 <div className="storage-providers">

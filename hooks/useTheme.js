@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState } from "react";
 const THEME_KEY = "chatapp_theme";
-const THEME_COLORS = { dark: "#14232b", light: "#ffffff" };
+const THEME_COLORS = { dark: "#111b21", light: "#ffffff" };
 function syncThemeColor(theme) {
 let meta = document.querySelector('meta[name="theme-color"]');
 if (!meta) {

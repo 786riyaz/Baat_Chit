@@ -40,5 +40,7 @@ export const IconReply = (p) => (<Svg {...p}><path d="M9 14 4 9l5-5" /><path d="
 export const IconClose = (p) => (<Svg {...p}><path d="M18 6 6 18M6 6l12 12" /></Svg>);
 export const IconArrowDown = (p) => (<Svg {...p}><path d="M12 5v14M19 12l-7 7-7-7" /></Svg>);
 export const IconPalette = (p) => (<Svg {...p}><path d="M12 22a10 10 0 1 1 10-10c0 3-2 4-4 4h-2a2 2 0 0 0-1.4 3.4A2 2 0 0 1 12 22Z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10.5" cy="7" r="1" /><circle cx="15.5" cy="7.5" r="1" /></Svg>);
+export const IconClock = (p) => (<Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>);
+export const IconAlert = (p) => (<Svg {...p}><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></Svg>);
 export const IconCheck = (p) => (<Svg {...p}><path d="m5 12 5 5L20 7" /></Svg>);
 export const IconCheckDouble = (p) => (<Svg {...p} viewBox="0 0 28 24"><path d="m2 12 5 5L17 7" /><path d="m11 16 1 1L22 7" /></Svg>);

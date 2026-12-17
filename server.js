@@ -58,7 +58,9 @@ const httpServer = http.createServer(app);
 // Everything - the Next.js frontend AND this API/Socket.IO backend - runs as
 // ONE process on ONE port now, so there's no cross-origin request at all and
 // no CORS configuration is needed (unlike the earlier two-server setup).
-const io = new Server(httpServer);
+// Shorter ping so a closed/backgrounded phone is noticed in ~20s instead of
+// ~45s (more accurate online/last-seen).
+const io = new Server(httpServer, { pingInterval: 10000, pingTimeout: 10000 });
 const PORT = process.env.PORT || 3000;
 const RESET_TOKEN_EXPIRY_MINUTES =
 Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
@@ -1487,7 +1489,7 @@ await message.populate("sender", "name email");
 await message.populate(REPLY_POPULATE);
 // The HTTP upload finishes first. Then Socket.IO delivers the media message
 // only to the relevant personal/group room.
-io.to(roomId).emit("new_message", message);
+io.to(roomId).emit("new_message", { ...message.toJSON(), clientId: req.body.clientId || null });
 notifyNewMessage(message).catch((error) => console.error("Push notify error:", error.message));
 await consumeTrialMessageIfNeeded(sender);
 const trial = trialSummary(sender);
@@ -1581,6 +1583,11 @@ mongoose
 .connect(process.env.MONGODB_URI)
 .then(() => {
 console.log("MongoDB connected successfully");
+// A restart/deploy kills every socket without running disconnect handlers,
+// which left users stuck as "online" forever. Reset them; clients that are
+// still around reconnect and flip back to online within seconds.
+User.updateMany({ isOnline: true }, { $set: { isOnline: false, lastSeen: new Date() } })
+.catch((error) => console.error("Presence reset failed:", error.message));
 startArchiveJob();
 })
 .catch((error) =>
