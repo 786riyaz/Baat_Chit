@@ -17,7 +17,7 @@ unsubscribePush();
 clearSession();
 disconnectSocket();
 setUser(null);
-router.push("/login");
+router.replace("/login");
 }, [router]);
 // Restore session on first load.
 useEffect(() => {

@@ -1,5 +1,6 @@
 const Message = require("../models/Message");
 const ArchivedChat = require("../models/ArchivedChat");
+const { REPLY_POPULATE } = require("../utils/replies");
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 function normalizeArchived(message) {
@@ -37,6 +38,7 @@ const archivedFilter = { roomId, ...(cursorValid ? { originalCreatedAt: { $lt: c
 const [activeMessages, archivedMessages] = await Promise.all([
 Message.find(activeFilter)
 .populate("sender", "name email")
+.populate(REPLY_POPULATE)
 .sort({ createdAt: -1 })
 .limit(safeLimit + 1),
 ArchivedChat.find(archivedFilter)

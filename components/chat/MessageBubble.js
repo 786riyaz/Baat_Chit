@@ -1,10 +1,27 @@
 "use client";
+import { useRef, useState } from "react";
 import { formatTime } from "../../utils/time";
-import { IconCheck, IconCheckDouble, IconFile } from "../common/Icons";
+import { previewText } from "../../utils/messagePreview";
+import { IconCheck, IconCheckDouble, IconFile, IconReply } from "../common/Icons";
+import ImageViewer from "./ImageViewer";
+const SWIPE_TRIGGER = 56;
+const SWIPE_MAX = 80;
 function MediaContent({ media }) {
+const [viewing, setViewing] = useState(false);
 if (!media || !media.url) return null;
 if (media.mimeType?.startsWith("image/")) {
-return <img src={media.url} alt={media.originalName || "image"} className="media-preview" />;
+return (
+<>
+<img
+src={media.url}
+alt={media.originalName || "image"}
+className="media-preview zoomable"
+loading="lazy"
+onClick={() => setViewing(true)}
+/>
+{viewing && <ImageViewer src={media.url} name={media.originalName} onClose={() => setViewing(false)} />}
+</>
+);
 }
 if (media.mimeType?.startsWith("video/")) {
 return <video src={media.url} controls className="media-preview" />;
@@ -27,13 +44,91 @@ return (
 }
 return <span className={className}>{marks}</span>;
 }
-export default function MessageBubble({ message, isMine, showSenderName, grouped, onShowReceipts }) {
+export default function MessageBubble({
+message,
+isMine,
+showSenderName,
+grouped,
+currentUserId,
+onShowReceipts,
+onReply,
+onJumpTo
+}) {
 const canShowReceipts = isMine && showSenderName && !message.archived && Boolean(onShowReceipts);
+const rowRef = useRef(null);
+const touchRef = useRef(null);
+// Swipe right to reply. Style is written straight to the DOM during the
+// gesture so dragging never triggers React re-renders.
+function setPull(value, animate) {
+const row = rowRef.current;
+if (!row) return;
+row.style.transition = animate ? "transform 0.2s ease" : "none";
+row.style.transform = value ? `translateX(${value}px)` : "";
+row.style.setProperty("--pull", String(value));
+}
+function handleTouchStart(event) {
+if (!onReply || message.archived || event.touches.length !== 1) return;
+const touch = event.touches[0];
+touchRef.current = { x: touch.clientX, y: touch.clientY, active: false, fired: false };
+}
+function handleTouchMove(event) {
+const state = touchRef.current;
+if (!state) return;
+const touch = event.touches[0];
+const dx = touch.clientX - state.x;
+const dy = touch.clientY - state.y;
+if (!state.active) {
+if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+touchRef.current = null;
+return;
+}
+if (dx > 12 && dx > Math.abs(dy) * 1.5) state.active = true;
+else return;
+}
+const pull = Math.max(0, Math.min(dx * 0.65, SWIPE_MAX));
+setPull(pull, false);
+if (pull >= SWIPE_TRIGGER && !state.fired) {
+state.fired = true;
+if (navigator.vibrate) navigator.vibrate(12);
+} else if (pull < SWIPE_TRIGGER) {
+state.fired = false;
+}
+}
+function handleTouchEnd() {
+const state = touchRef.current;
+touchRef.current = null;
+if (!state || !state.active) return;
+setPull(0, true);
+if (state.fired) onReply(message);
+}
+const quoted = message.replyTo;
+const quotedIsMine = quoted && String(quoted.sender?._id || quoted.sender) === String(currentUserId);
 return (
-<div className={`message-row ${isMine ? "mine" : "theirs"} ${grouped ? "grouped" : ""}`}>
+<div
+ref={rowRef}
+data-msg-id={message._id}
+className={`message-row ${isMine ? "mine" : "theirs"} ${grouped ? "grouped" : ""}`}
+onTouchStart={handleTouchStart}
+onTouchMove={handleTouchMove}
+onTouchEnd={handleTouchEnd}
+onTouchCancel={handleTouchEnd}
+>
+{onReply && !message.archived && (
+<span className="swipe-reply-icon" aria-hidden="true"><IconReply size={18} /></span>
+)}
 <div className="bubble">
 {showSenderName && !isMine && !grouped && message.sender?.name && (
 <div className="sender-name">{message.sender.name}</div>
+)}
+{quoted && (
+<button
+type="button"
+className="reply-quote"
+onClick={() => onJumpTo && onJumpTo(quoted._id)}
+>
+<span className="reply-quote-name">{quotedIsMine ? "You" : quoted.sender?.name || "Message"}</span>
+<span className="reply-quote-text">{previewText(quoted)}</span>
+</button>
 )}
 <MediaContent media={message.media} />
 {message.text && <div>{message.text}</div>}
@@ -47,6 +142,11 @@ onClick={canShowReceipts ? () => onShowReceipts(message) : undefined}
 )}
 </div>
 </div>
+{onReply && !message.archived && (
+<button type="button" className="reply-btn" onClick={() => onReply(message)} aria-label="Reply" title="Reply">
+<IconReply size={16} />
+</button>
+)}
 </div>
 );
 }

@@ -5,6 +5,7 @@ const { normalizeEmail, createPersonalRoomId } = require("../../utils/room");
 const { loadRoomPage } = require("../../services/messageHistoryService");
 const { markDelivered, markRoomRead } = require("./receipts");
 const { notifyNewMessage } = require("../../services/pushService");
+const { REPLY_POPULATE, resolveReplyTo } = require("../../utils/replies");
 const {
 canSendMessage,
 consumeTrialMessageIfNeeded,
@@ -180,9 +181,11 @@ chatType,
 roomId,
 groupId: groupId || null,
 sender: socket.data.user.userId,
-text
+text,
+replyTo: await resolveReplyTo(roomId, payload.replyTo)
 });
 await message.populate("sender", "name email");
+await message.populate(REPLY_POPULATE);
 // For a personal chat this may be the very first message ever between
 // these two users - the recipient's socket won't be joined to this
 // brand-new room yet unless we join it now, so make sure it is before

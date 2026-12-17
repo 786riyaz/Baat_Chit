@@ -43,6 +43,7 @@ const [showGroupModal, setShowGroupModal] = useState(false);
 const [settingsGroup, setSettingsGroup] = useState(null);
 const [mobileSidebarHidden, setMobileSidebarHidden] = useState(false);
 const activeChatRef = useRef(null);
+const historyPushedRef = useRef(false);
 activeChatRef.current = activeChat;
 const canUseGroups = user.role === "admin" || user.approvalStatus === "approved";
 // The admin's chat is always pinned at the top so a brand-new user (who
@@ -105,6 +106,9 @@ socket.emit("mark_read", { roomId: message.roomId });
 }
 }
 loadSidebarData();
+}
+function handleMessageUpdated(updated) {
+setMessages((prev) => prev.map((item) => (String(item._id) === String(updated._id) ? updated : item)));
 }
 function handleStatusUpdate({ messageId, status, deliveredTo, readBy }) {
 setMessages((prev) =>
@@ -178,6 +182,7 @@ groupId: current.group._id
 }
 socket.on("new_message", handleNewMessage);
 socket.on("message_status_update", handleStatusUpdate);
+socket.on("message_updated", handleMessageUpdated);
 socket.on("messages_read", handleMessagesRead);
 socket.on("user_presence", handlePresence);
 socket.on("group_updated", handleGroupUpdated);
@@ -196,6 +201,7 @@ document.addEventListener("visibilitychange", handleVisibilityChange);
 return () => {
 socket.off("new_message", handleNewMessage);
 socket.off("message_status_update", handleStatusUpdate);
+socket.off("message_updated", handleMessageUpdated);
 socket.off("messages_read", handleMessagesRead);
 socket.off("user_presence", handlePresence);
 socket.off("group_updated", handleGroupUpdated);
@@ -204,6 +210,34 @@ document.removeEventListener("visibilitychange", handleVisibilityChange);
 };
 // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [loadSidebarData, user.id]);
+// Phone Back button / swipe-back: opening a chat adds one history entry, so
+// Back returns to the chat list instead of leaving the app (or landing on
+// the login page).
+useEffect(() => {
+function handlePopState() {
+if (historyPushedRef.current) {
+historyPushedRef.current = false;
+setMobileSidebarHidden(false);
+}
+}
+window.addEventListener("popstate", handlePopState);
+return () => window.removeEventListener("popstate", handlePopState);
+}, []);
+function showChatPane() {
+setMobileSidebarHidden(true);
+const mobile = window.matchMedia && window.matchMedia("(max-width: 820px)").matches;
+if (mobile && !historyPushedRef.current) {
+window.history.pushState({ baatChatOpen: true }, "");
+historyPushedRef.current = true;
+}
+}
+function handleBack() {
+if (historyPushedRef.current) {
+window.history.back();
+} else {
+setMobileSidebarHidden(false);
+}
+}
 async function openPersonalChat(otherUser) {
 const roomId = createPersonalRoomId(user.email, otherUser.email);
 const socket = getSocket();
@@ -222,7 +256,7 @@ setActiveChat({ chatType: "personal", roomId: result.roomId, otherUser });
 setMessages(result.messages || []);
 setNextCursor(result.nextCursor || null);
 setHasMore(Boolean(result.hasMore));
-setMobileSidebarHidden(true);
+showChatPane();
 // The server already marked this room read as part of join_room -
 // mirror that locally so the badge clears immediately.
 setPersonalChats((prev) =>
@@ -248,7 +282,7 @@ setActiveChat({ chatType: "group", roomId: result.roomId, group });
 setMessages(result.messages || []);
 setNextCursor(result.nextCursor || null);
 setHasMore(Boolean(result.hasMore));
-setMobileSidebarHidden(true);
+showChatPane();
 setGroups((prev) =>
 prev.map((existing) => (existing.roomId === result.roomId ? { ...existing, unreadCount: 0 } : existing))
 );
@@ -272,10 +306,10 @@ showToast(err.message || "Unable to load older messages", "error");
 setLoadingMore(false);
 }
 }
-function sendMessage(text) {
+function sendMessage(text, replyTo) {
 return new Promise((resolve, reject) => {
 const socket = getSocket();
-socket.emit("send_message", { text }, (result) => {
+socket.emit("send_message", { text, replyTo: replyTo || undefined }, (result) => {
 if (!result.success) {
 showToast(result.message, "error");
 reject(new Error(result.message));
@@ -286,7 +320,7 @@ resolve(result);
 });
 });
 }
-async function sendMedia(file, caption, onProgress) {
+async function sendMedia(file, caption, onProgress, replyTo) {
 if (!activeChat) return;
 const formData = new FormData();
 formData.append("media", file);
@@ -294,6 +328,7 @@ formData.append("roomId", activeChat.roomId);
 formData.append("chatType", activeChat.chatType);
 if (activeChat.chatType === "group") formData.append("groupId", activeChat.group._id);
 if (caption) formData.append("caption", caption);
+if (replyTo) formData.append("replyTo", replyTo);
 let data;
 try {
 data = await uploadWithProgress("/api/media/upload", formData, onProgress);
@@ -362,7 +397,7 @@ loadingMore={loadingMore}
 onSend={sendMessage}
 onSendMedia={sendMedia}
 onLoadMore={loadMoreMessages}
-onBack={() => setMobileSidebarHidden(false)}
+onBack={handleBack}
 />
 </div>
 {showGroupModal && (

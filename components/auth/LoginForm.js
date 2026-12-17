@@ -19,7 +19,7 @@ setSubmitting(true);
 try {
 const user = await login(loginValue.trim(), password);
 setUser(user);
-router.push("/chat");
+router.replace("/chat");
 } catch (err) {
 setError(err.message || "Unable to log in");
 } finally {

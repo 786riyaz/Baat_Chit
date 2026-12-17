@@ -15,7 +15,9 @@ const authenticateToken = require("./server/middleware/auth");
 const requireAdmin = require("./server/middleware/adminMiddleware");
 const { upload, MAX_FILE_SIZE } = require("./server/middleware/upload");
 const { uploadAvatar } = require("./server/middleware/uploadAvatar");
-const { uploadMedia } = require("./server/services/s3");
+const { uploadMedia } = require("./server/services/mediaStorage");
+const createAdminStorageRoutes = require("./server/routes/adminStorageRoutes");
+const { REPLY_POPULATE, resolveReplyTo } = require("./server/utils/replies");
 const { sendPasswordResetEmail } = require("./server/services/mailService");
 const { isMailConfigured } = require("./server/config/mail");
 const { createRateLimiter } = require("./server/utils/rateLimiter");
@@ -98,6 +100,7 @@ message: "Too many requests. Please slow down and try again shortly.",
 );
 app.use("/api/ai", aiRoutes);
 app.use("/api/push", pushRoutes);
+app.use("/api/admin", createAdminStorageRoutes(io));
 // Mongo connection + server startup happen at the bottom of this file, once
 // Next.js has finished preparing (see nextApp.prepare().then(...) below).
 // ---------------- AUTH ----------------
@@ -1478,8 +1481,10 @@ groupId: groupId || null,
 sender: req.user.userId,
 text: caption,
 media,
+replyTo: await resolveReplyTo(roomId, req.body.replyTo),
 });
 await message.populate("sender", "name email");
+await message.populate(REPLY_POPULATE);
 // The HTTP upload finishes first. Then Socket.IO delivers the media message
 // only to the relevant personal/group room.
 io.to(roomId).emit("new_message", message);

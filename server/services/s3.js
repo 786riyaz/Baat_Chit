@@ -1,4 +1,4 @@
-const { S3Client, PutObjectCommand } = require("@aws-sdk/client-s3");
+const { S3Client, PutObjectCommand, DeleteObjectCommand } = require("@aws-sdk/client-s3");
 const crypto = require("crypto");
 const required = ["AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "S3_BUCKET_NAME"];
 function assertAwsConfig() {
@@ -35,7 +35,16 @@ key,
 url,
 originalName: file.originalname,
 mimeType: file.mimetype,
-size: file.size
+size: file.size,
+provider: "s3",
+resourceType: null
 };
 }
-module.exports = { uploadMedia };
+function isS3Configured() {
+return required.every((key) => Boolean(process.env[key]));
+}
+async function deleteMedia(key) {
+assertAwsConfig();
+await s3.send(new DeleteObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key }));
+}
+module.exports = { uploadMedia, deleteMedia, isS3Configured };

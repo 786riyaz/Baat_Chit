@@ -1,6 +1,7 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { IconBack, IconChat, IconPaperclip, IconSend, IconSmile } from "../common/Icons";
+import { IconArrowDown, IconBack, IconChat, IconClose, IconPaperclip, IconReply, IconSend, IconSmile } from "../common/Icons";
+import { previewText } from "../../utils/messagePreview";
 import EmojiPicker from "./EmojiPicker";
 import MessageBubble from "./MessageBubble";
 import MessagesSkeleton from "./MessagesSkeleton";
@@ -35,6 +36,8 @@ const [sending, setSending] = useState(false);
 const [predictions, setPredictions] = useState([]);
 const [smartReplies, setSmartReplies] = useState([]);
 const [showEmoji, setShowEmoji] = useState(false);
+const [replyingTo, setReplyingTo] = useState(null);
+const [showScrollDown, setShowScrollDown] = useState(false);
 const scrollRef = useRef(null);
 const fileInputRef = useRef(null);
 const textareaRef = useRef(null);
@@ -50,6 +53,8 @@ setPredictions([]);
 setSmartReplies([]);
 setReceiptMessageId(null);
 setShowEmoji(false);
+setReplyingTo(null);
+setShowScrollDown(false);
 lastIncomingIdRef.current = null;
 stickToBottomRef.current = true;
 }, [activeChat?.roomId]);
@@ -65,8 +70,29 @@ container.scrollTop = container.scrollHeight - prevScrollHeightRef.current;
 stickToBottomRef.current = true;
 }
 }, [messages, activeChat?.roomId]);
+function scrollToBottom() {
+const container = scrollRef.current;
+if (container) container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+}
+function handleReply(message) {
+setReplyingTo(message);
+setShowEmoji(false);
+textareaRef.current?.focus();
+}
+function jumpToMessage(messageId) {
+const container = scrollRef.current;
+const target = container?.querySelector(`[data-msg-id="${messageId}"]`);
+if (!target) return;
+target.scrollIntoView({ behavior: "smooth", block: "center" });
+target.classList.add("flash");
+setTimeout(() => target.classList.remove("flash"), 1400);
+}
 function handleScroll() {
 const container = scrollRef.current;
+if (container) {
+const away = container.scrollHeight - container.scrollTop - container.clientHeight > 320;
+setShowScrollDown((prev) => (prev === away ? prev : away));
+}
 if (!container || !activeChat || !hasMore || loadingMore) return;
 if (container.scrollTop < 80) {
 stickToBottomRef.current = false;
@@ -160,12 +186,13 @@ setSending(true);
 try {
 if (pendingFile) {
 setUploadProgress(0);
-await onSendMedia(pendingFile, draft.trim(), setUploadProgress);
+await onSendMedia(pendingFile, draft.trim(), setUploadProgress, replyingTo?._id);
 } else {
-await onSend(draft.trim());
+await onSend(draft.trim(), replyingTo?._id);
 }
 setDraft("");
 setPendingFile(null);
+setReplyingTo(null);
 setPredictions([]);
 // Belt-and-suspenders: even with the pointerdown fix on the send
 // button, make sure focus (and therefore the keyboard) ends up back
@@ -233,14 +260,38 @@ message={message}
 isMine={senderId === String(user.id)}
 showSenderName={activeChat.chatType === "group"}
 grouped={isGrouped}
+currentUserId={user.id}
+onReply={handleReply}
+onJumpTo={jumpToMessage}
 onShowReceipts={activeChat.chatType === "group" ? (msg) => setReceiptMessageId(msg._id) : undefined}
 />
 </Fragment>
 );
 })}
+{showScrollDown && (
+<div className="scroll-down-wrap">
+<button type="button" className="scroll-down-fab" onClick={scrollToBottom} aria-label="Scroll to latest message">
+<IconArrowDown size={18} />
+</button>
+</div>
+)}
 </>
 )}
 </div>
+{replyingTo && (
+<div className="reply-bar">
+<IconReply size={18} />
+<div className="reply-bar-text">
+<div className="reply-quote-name">
+Replying to {String(replyingTo.sender?._id || replyingTo.sender) === String(user.id) ? "yourself" : replyingTo.sender?.name || "message"}
+</div>
+<div className="reply-quote-text">{previewText(replyingTo)}</div>
+</div>
+<button type="button" className="reply-bar-close" onClick={() => setReplyingTo(null)} aria-label="Cancel reply">
+<IconClose size={18} />
+</button>
+</div>
+)}
 {smartReplies.length > 0 && (
 <div className="ai-chip-row">
 {smartReplies.map((reply, index) => (
@@ -304,8 +355,9 @@ value={draft}
 onChange={(event) => handleDraftChange(event.target.value)}
 onPaste={handlePaste}
 onKeyDown={(event) => {
-if (event.key === "Escape" && showEmoji) {
-setShowEmoji(false);
+if (event.key === "Escape") {
+if (showEmoji) setShowEmoji(false);
+else if (replyingTo) setReplyingTo(null);
 return;
 }
 if (event.key === "Enter" && !event.shiftKey) {
