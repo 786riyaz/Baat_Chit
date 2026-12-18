@@ -35,8 +35,15 @@ return `\uD83D\uDCCE ${message.media?.originalName || "Attachment"}`;
 }
 // Fire-and-forget: call as notifyNewMessage(message).catch(() => {}).
 // `message.sender` must be populated with { _id, name, email }.
+const recentAlbums = new Map();
 async function notifyNewMessage(message) {
 if (!enabled) return;
+// A photo album is many messages - notify once, not once per photo.
+if (message.albumId) {
+if (recentAlbums.has(message.albumId)) return;
+recentAlbums.set(message.albumId, true);
+setTimeout(() => recentAlbums.delete(message.albumId), 60000);
+}
 const senderId = String(message.sender._id || message.sender);
 const senderName = message.sender.name || "New message";
 let recipientIds = [];

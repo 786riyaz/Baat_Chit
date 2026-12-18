@@ -15,7 +15,10 @@ const authenticateToken = require("./server/middleware/auth");
 const requireAdmin = require("./server/middleware/adminMiddleware");
 const { upload, MAX_FILE_SIZE } = require("./server/middleware/upload");
 const { uploadAvatar } = require("./server/middleware/uploadAvatar");
-const { uploadMedia } = require("./server/services/s3");
+const { uploadMedia } = require("./server/services/mediaStorage");
+const createAdminStorageRoutes = require("./server/routes/adminStorageRoutes");
+const { REPLY_POPULATE, resolveReplyTo } = require("./server/utils/replies");
+const { markDelivered } = require("./server/socket/handlers/receipts");
 const { sendPasswordResetEmail } = require("./server/services/mailService");
 const { isMailConfigured } = require("./server/config/mail");
 const { createRateLimiter } = require("./server/utils/rateLimiter");
@@ -56,7 +59,9 @@ const httpServer = http.createServer(app);
 // Everything - the Next.js frontend AND this API/Socket.IO backend - runs as
 // ONE process on ONE port now, so there's no cross-origin request at all and
 // no CORS configuration is needed (unlike the earlier two-server setup).
-const io = new Server(httpServer);
+// Shorter ping so a closed/backgrounded phone is noticed in ~20s instead of
+// ~45s (more accurate online/last-seen).
+const io = new Server(httpServer, { pingInterval: 10000, pingTimeout: 10000 });
 const PORT = process.env.PORT || 3000;
 const RESET_TOKEN_EXPIRY_MINUTES =
 Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
@@ -98,6 +103,7 @@ message: "Too many requests. Please slow down and try again shortly.",
 );
 app.use("/api/ai", aiRoutes);
 app.use("/api/push", pushRoutes);
+app.use("/api/admin", createAdminStorageRoutes(io));
 // Mongo connection + server startup happen at the bottom of this file, once
 // Next.js has finished preparing (see nextApp.prepare().then(...) below).
 // ---------------- AUTH ----------------
@@ -650,6 +656,32 @@ console.error("Message pagination error:", error);
 return res
 .status(500)
 .json({ success: false, message: "Unable to load messages" });
+}
+});
+// Search inside one conversation (active + archived history).
+app.get("/api/messages/:roomId/search", authenticateToken, async (req, res) => {
+try {
+const { roomId } = req.params;
+if (!(await canAccessRoom(req.user, roomId))) {
+return res.status(403).json({ success: false, message: "You are not allowed to view this room" });
+}
+const q = String(req.query.q || "").trim().slice(0, 100);
+if (q.length < 2) return res.json({ success: true, results: [] });
+const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+const [live, archived] = await Promise.all([
+Message.find({ roomId, text: pattern }).select("_id text createdAt sender").sort({ createdAt: -1 }).limit(100),
+ArchivedChat.find({ roomId, text: pattern }).select("originalMessageId text originalCreatedAt sender").sort({ originalCreatedAt: -1 }).limit(100)
+]);
+const results = [
+...live.map((m) => ({ _id: m._id, text: m.text, createdAt: m.createdAt })),
+...archived.map((m) => ({ _id: m.originalMessageId, text: m.text, createdAt: m.originalCreatedAt }))
+]
+.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+.slice(0, 100);
+return res.json({ success: true, results });
+} catch (error) {
+console.error("Message search error:", error);
+return res.status(500).json({ success: false, message: "Unable to search messages" });
 }
 });
 // ---------------- GROUPS ----------------
@@ -1478,12 +1510,18 @@ groupId: groupId || null,
 sender: req.user.userId,
 text: caption,
 media,
+albumId: typeof req.body.albumId === "string" ? req.body.albumId.slice(0, 64) : null,
+replyTo: await resolveReplyTo(roomId, req.body.replyTo),
 });
 await message.populate("sender", "name email");
+await message.populate(REPLY_POPULATE);
 // The HTTP upload finishes first. Then Socket.IO delivers the media message
 // only to the relevant personal/group room.
-io.to(roomId).emit("new_message", message);
+io.to(roomId).emit("new_message", { ...message.toJSON(), clientId: req.body.clientId || null });
 notifyNewMessage(message).catch((error) => console.error("Push notify error:", error.message));
+// Media messages were never marked delivered, so their ticks stayed single
+// until the recipient opened the chat.
+await markDelivered(io, message);
 await consumeTrialMessageIfNeeded(sender);
 const trial = trialSummary(sender);
 io.to(`user:${sender._id}`).emit("trial_update", trial);
@@ -1576,6 +1614,11 @@ mongoose
 .connect(process.env.MONGODB_URI)
 .then(() => {
 console.log("MongoDB connected successfully");
+// A restart/deploy kills every socket without running disconnect handlers,
+// which left users stuck as "online" forever. Reset them; clients that are
+// still around reconnect and flip back to online within seconds.
+User.updateMany({ isOnline: true }, { $set: { isOnline: false, lastSeen: new Date() } })
+.catch((error) => console.error("Presence reset failed:", error.message));
 startArchiveJob();
 })
 .catch((error) =>

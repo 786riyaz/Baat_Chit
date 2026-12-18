@@ -3,15 +3,20 @@
      so REST + WebSocket behaviour is unchanged.
    - Caches immutable /_next/static assets and icons (cache-first).
    - Navigations are network-first with an offline fallback page. */
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = "baatchit-static-" + VERSION;
 const PAGE_CACHE = "baatchit-pages-" + VERSION;
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(PAGE_CACHE).then((c) => c.add(OFFLINE_URL)).then(() => self.skipWaiting())
+    caches.open(PAGE_CACHE).then((c) => c.add(OFFLINE_URL))
   );
+});
+
+// A new version waits until the app tells it to take over (user taps "Update").
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {

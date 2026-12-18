@@ -27,12 +27,22 @@ default: "",
 trim: true,
 maxlength: 2000
 },
+// Photos sent together share an albumId and render as one gallery.
+albumId: { type: String, default: null, index: true },
+// Message this one is replying to (same room). Populated on read.
+replyTo: {
+type: mongoose.Schema.Types.ObjectId,
+ref: "Message",
+default: null
+},
 media: {
 key: { type: String, default: null },
 url: { type: String, default: null },
 originalName: { type: String, default: null },
 mimeType: { type: String, default: null },
-size: { type: Number, default: null }
+size: { type: Number, default: null },
+provider: { type: String, enum: ["s3", "cloudinary"], default: "s3" },
+resourceType: { type: String, default: null }
 },
 // ---- Exercise 22: delivery / read receipts ----
 // Kept as simple membership arrays rather than per-user timestamped

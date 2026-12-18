@@ -8,6 +8,7 @@ import StatsGridSkeleton from "../../components/admin/StatsGridSkeleton";
 import UsersTable from "../../components/admin/UsersTable";
 import UsersTableSkeleton from "../../components/admin/UsersTableSkeleton";
 import ThemeToggle from "../../components/common/ThemeToggle";
+import StoragePanel from "../../components/admin/StoragePanel";
 import { useAuth } from "../../hooks/useAuth";
 import { useToast } from "../../hooks/useToast";
 import {
@@ -38,7 +39,7 @@ setLoading(true);
 try {
 const [statsData, usersData] = await Promise.all([
 getAdminStats(),
-tab === "pending" ? listPendingUsers() : listAllUsers(search)
+tab === "all" ? listAllUsers(search) : listPendingUsers()
 ]);
 setStats(statsData);
 setUsers(usersData);
@@ -86,6 +87,13 @@ onClick={() => setTab("all")}
 >
 All users
 </button>
+<button
+className={tab === "storage" ? "active" : ""}
+style={{ color: tab === "storage" ? "var(--text)" : "var(--text-muted)" }}
+onClick={() => setTab("storage")}
+>
+Storage
+</button>
 </div>
 {tab === "all" && (
 <form
@@ -106,7 +114,9 @@ onChange={(event) => setSearch(event.target.value)}
 <button type="submit" className="btn btn-secondary">Search</button>
 </form>
 )}
-{loading ? (
+{tab === "storage" ? (
+<StoragePanel />
+) : loading ? (
 <UsersTableSkeleton />
 ) : (
 <UsersTable

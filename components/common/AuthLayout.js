@@ -1,5 +1,8 @@
 "use client";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import ThemeToggle from "./ThemeToggle";
+import { useAuth } from "../../hooks/useAuth";
 const COPY = {
 login: {
 headline: "Pick up right where you left off",
@@ -20,6 +23,14 @@ body: "Choose a new password and you're back to your conversations."
 };
 export default function AuthLayout({ variant, children }) {
 const copy = COPY[variant] || COPY.login;
+const { user, loading } = useAuth();
+const router = useRouter();
+// A signed-in user must never sit on the login/signup screen (this is what
+// made the Back button look like a logout). Password-reset links are left
+// alone on purpose.
+useEffect(() => {
+if (!loading && user && (variant === "login" || variant === "signup")) router.replace("/chat");
+}, [loading, user, variant, router]);
 return (
 <div className="auth-layout">
 <div className="auth-brand-pane">

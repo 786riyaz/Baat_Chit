@@ -5,6 +5,7 @@ import Avatar from "../common/Avatar";
 import ThemeToggle from "../common/ThemeToggle";
 import SidebarSkeleton from "./SidebarSkeleton";
 import { formatLastSeen } from "../../utils/time";
+import InstallBanner from "../common/InstallBanner";
 import { IconLogout, IconMore, IconPin, IconSearch, IconSettings, IconShield } from "../common/Icons";
 function lastSeenLabel(user) {
 if (user.isOnline) return "Online";
@@ -95,6 +96,7 @@ onChange={(event) => setSearchValue(event.target.value)}
 </div>
 </div>
 )}
+<InstallBanner />
 <div className="sidebar-tabs">
 <button className={tab === "chats" ? "active" : ""} onClick={() => setTab("chats")}>
 Chats

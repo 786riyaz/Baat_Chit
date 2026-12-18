@@ -67,3 +67,11 @@ sync: false
 sync: false
 - key: VAPID_SUBJECT
 sync: false
+- key: STORAGE_PROVIDER
+sync: false
+- key: CLOUDINARY_CLOUD_NAME
+sync: false
+- key: CLOUDINARY_API_KEY
+sync: false
+- key: CLOUDINARY_API_SECRET
+sync: false

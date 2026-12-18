@@ -1,7 +1,10 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { IconBack, IconChat, IconPaperclip, IconSend, IconSmile } from "../common/Icons";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { IconArrowDown, IconBack, IconChat, IconClose, IconFile, IconPaperclip, IconReply, IconSearch, IconSend, IconSmile } from "../common/Icons";
+import ChatSearchBar from "./ChatSearchBar";
+import { previewText } from "../../utils/messagePreview";
 import EmojiPicker from "./EmojiPicker";
+import ChatBackgroundPicker from "./ChatBackgroundPicker";
 import MessageBubble from "./MessageBubble";
 import MessagesSkeleton from "./MessagesSkeleton";
 import MessageReceiptModal from "./MessageReceiptModal";
@@ -15,6 +18,7 @@ if (user.isOnline) return "Online";
 if (!user.lastSeen) return "";
 return formatLastSeen(user.lastSeen);
 }
+const MAX_FILES = 10;
 export default function ChatWindow({
 user,
 activeChat,
@@ -24,17 +28,24 @@ hasMore,
 loadingMore,
 onSend,
 onSendMedia,
+onRetry,
+onDiscard,
+uploadPercents,
+unreadInfo,
+onEnsureLoaded,
 onLoadMore,
 onBack
 }) {
 const [draft, setDraft] = useState("");
 const [receiptMessageId, setReceiptMessageId] = useState(null);
-const [pendingFile, setPendingFile] = useState(null);
-const [uploadProgress, setUploadProgress] = useState(null);
-const [sending, setSending] = useState(false);
+const [pendingFiles, setPendingFiles] = useState([]);
+const [searchOpen, setSearchOpen] = useState(false);
+const [searchQuery, setSearchQuery] = useState("");
 const [predictions, setPredictions] = useState([]);
 const [smartReplies, setSmartReplies] = useState([]);
 const [showEmoji, setShowEmoji] = useState(false);
+const [replyingTo, setReplyingTo] = useState(null);
+const [showScrollDown, setShowScrollDown] = useState(false);
 const scrollRef = useRef(null);
 const fileInputRef = useRef(null);
 const textareaRef = useRef(null);
@@ -45,11 +56,15 @@ const stickToBottomRef = useRef(true);
 const prevScrollHeightRef = useRef(0);
 useEffect(() => {
 setDraft("");
-setPendingFile(null);
+setPendingFiles([]);
+setSearchOpen(false);
+setSearchQuery("");
 setPredictions([]);
 setSmartReplies([]);
 setReceiptMessageId(null);
 setShowEmoji(false);
+setReplyingTo(null);
+setShowScrollDown(false);
 lastIncomingIdRef.current = null;
 stickToBottomRef.current = true;
 }, [activeChat?.roomId]);
@@ -65,8 +80,50 @@ container.scrollTop = container.scrollHeight - prevScrollHeightRef.current;
 stickToBottomRef.current = true;
 }
 }, [messages, activeChat?.roomId]);
+// Opening a chat with unread messages lands on the "N unread messages" line
+// (like WhatsApp) instead of the very bottom.
+useEffect(() => {
+if (!unreadInfo || messagesLoading) return;
+const container = scrollRef.current;
+const marker = container?.querySelector("[data-unread-divider]");
+if (!container || !marker) return;
+const offset = marker.getBoundingClientRect().top - container.getBoundingClientRect().top;
+container.scrollTop += offset - 48;
+// eslint-disable-next-line react-hooks/exhaustive-deps
+}, [unreadInfo?.id, messagesLoading]);
+// Thumbnails for photos queued in the composer.
+const previews = useMemo(
+() => pendingFiles.map((file) => ({ file, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null })),
+[pendingFiles]
+);
+useEffect(() => () => previews.forEach((item) => item.url && URL.revokeObjectURL(item.url)), [previews]);
+function scrollToBottom() {
+const container = scrollRef.current;
+if (container) container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+}
+function handleReply(message) {
+setReplyingTo(message);
+setShowEmoji(false);
+textareaRef.current?.focus();
+}
+function jumpToMessage(messageId) {
+const container = scrollRef.current;
+const target = container?.querySelector(`[data-msg-ids~="${messageId}"]`);
+if (!target) return;
+target.scrollIntoView({ behavior: "smooth", block: "center" });
+target.classList.add("flash");
+setTimeout(() => target.classList.remove("flash"), 1400);
+}
+async function handleSearchJump(result) {
+if (onEnsureLoaded) await onEnsureLoaded(result);
+setTimeout(() => jumpToMessage(result._id), 80);
+}
 function handleScroll() {
 const container = scrollRef.current;
+if (container) {
+const away = container.scrollHeight - container.scrollTop - container.clientHeight > 320;
+setShowScrollDown((prev) => (prev === away ? prev : away));
+}
 if (!container || !activeChat || !hasMore || loadingMore) return;
 if (container.scrollTop < 80) {
 stickToBottomRef.current = false;
@@ -140,41 +197,36 @@ else textareaRef.current?.focus();
 }
 // Images pasted into the box (screenshots, copied pictures, keyboard
 // stickers that arrive as a paste) become an attachment.
+function addFiles(files) {
+if (!files.length) return;
+setPendingFiles((prev) => [...prev, ...files].slice(0, MAX_FILES));
+}
 function handlePaste(event) {
-const file = Array.from(event.clipboardData?.files || []).find((item) => item.type.startsWith("image/"));
-if (file) {
+const files = Array.from(event.clipboardData?.files || []).filter((item) => item.type.startsWith("image/"));
+if (files.length) {
 event.preventDefault();
-setPendingFile(file);
+addFiles(files);
 }
 }
 function handleFilePick(event) {
-const file = event.target.files?.[0];
-if (file) setPendingFile(file);
+addFiles(Array.from(event.target.files || []));
 event.target.value = "";
 }
-async function handleSend(event) {
+function handleSend(event) {
 event.preventDefault();
-if (sending) return;
-if (!draft.trim() && !pendingFile) return;
-setSending(true);
-try {
-if (pendingFile) {
-setUploadProgress(0);
-await onSendMedia(pendingFile, draft.trim(), setUploadProgress);
-} else {
-await onSend(draft.trim());
-}
+if (!draft.trim() && pendingFiles.length === 0) return;
+const text = draft.trim();
+const files = pendingFiles;
+const reply = replyingTo;
+// Clear the composer right away - the message shows up in the chat instantly
+// as "pending" and the page handles the actual sending.
 setDraft("");
-setPendingFile(null);
+setPendingFiles([]);
+setReplyingTo(null);
 setPredictions([]);
-// Belt-and-suspenders: even with the pointerdown fix on the send
-// button, make sure focus (and therefore the keyboard) ends up back
-// on the textarea once sending completes.
+if (files.length) onSendMedia(files, text, reply);
+else onSend(text, reply);
 textareaRef.current?.focus();
-} finally {
-setSending(false);
-setUploadProgress(null);
-}
 }
 if (!activeChat) {
 return (
@@ -196,12 +248,27 @@ const online = activeChat.chatType === "personal" && activeChat.otherUser.isOnli
 return (
 <main className="chat-main">
 <div className="chat-header">
+{searchOpen ? (
+<ChatSearchBar
+roomId={activeChat.roomId}
+onClose={() => { setSearchOpen(false); setSearchQuery(""); }}
+onJump={handleSearchJump}
+onQueryChange={setSearchQuery}
+/>
+) : (
+<>
 <button className="back-to-list" onClick={onBack} aria-label="Back to list"><IconBack size={22} /></button>
 <Avatar name={title} photo={photo} online={online} />
 <div className="chat-header-meta">
 <div className="title">{title}</div>
 <div className={`subtitle ${online ? "is-online" : ""}`}>{subtitle}</div>
 </div>
+<button type="button" className="header-icon-btn" onClick={() => setSearchOpen(true)} aria-label="Search in chat" title="Search in chat">
+<IconSearch size={20} />
+</button>
+<ChatBackgroundPicker />
+</>
+)}
 </div>
 <div className="messages-scroll" ref={scrollRef} onScroll={handleScroll}>
 {messagesLoading ? (
@@ -212,9 +279,24 @@ return (
 {messages.length === 0 && (
 <div className="chat-empty-state">No messages yet. Say hello.</div>
 )}
-{messages.map((message, index) => {
+{(() => {
+// Photos sent together (same albumId, same sender) collapse into one bubble.
+const rows = [];
+messages.forEach((message) => {
+const last = rows[rows.length - 1];
+const sameSender = (a, b) => String(a.sender?._id || a.sender) === String(b.sender?._id || b.sender);
+if (message.albumId && last && last[0].albumId === message.albumId && sameSender(last[0], message)) {
+last.push(message);
+} else {
+rows.push([message]);
+}
+});
+return rows.map((row, index) => {
+const message = row[0];
+const lastOfRow = row[row.length - 1];
 const senderId = String(message.sender?._id || message.sender);
-const previous = messages[index - 1];
+const previousRow = rows[index - 1];
+const previous = previousRow ? previousRow[previousRow.length - 1] : null;
 const previousSenderId = previous ? String(previous.sender?._id || previous.sender) : null;
 const newDay = !previous || dayKey(previous.createdAt) !== dayKey(message.createdAt);
 const isGrouped = Boolean(
@@ -223,24 +305,60 @@ previous &&
 previousSenderId === senderId &&
 new Date(message.createdAt) - new Date(previous.createdAt) < 5 * 60 * 1000
 );
+const startsUnread = Boolean(unreadInfo && row.some((item) => item._id === unreadInfo.id));
 return (
 <Fragment key={message._id}>
 {newDay && (
 <div className="date-sep"><span>{formatDayLabel(message.createdAt)}</span></div>
 )}
+{startsUnread && (
+<div className="unread-divider" data-unread-divider>
+<span>{unreadInfo.count} unread message{unreadInfo.count === 1 ? "" : "s"}</span>
+</div>
+)}
 <MessageBubble
 message={message}
+albumMessages={row.length > 1 ? row : null}
 isMine={senderId === String(user.id)}
 showSenderName={activeChat.chatType === "group"}
-grouped={isGrouped}
-onShowReceipts={activeChat.chatType === "group" ? (msg) => setReceiptMessageId(msg._id) : undefined}
+grouped={isGrouped && !startsUnread}
+currentUserId={user.id}
+highlight={searchOpen ? searchQuery : ""}
+onReply={handleReply}
+onRetry={onRetry}
+onDiscard={onDiscard}
+uploadPercents={uploadPercents}
+onJumpTo={jumpToMessage}
+onShowReceipts={activeChat.chatType === "group" ? () => setReceiptMessageId(lastOfRow._id) : undefined}
 />
 </Fragment>
 );
-})}
+});
+})()}
+{showScrollDown && (
+<div className="scroll-down-wrap">
+<button type="button" className="scroll-down-fab" onClick={scrollToBottom} aria-label="Scroll to latest message">
+<IconArrowDown size={18} />
+</button>
+</div>
+)}
 </>
 )}
 </div>
+{replyingTo && (
+<div className="reply-bar">
+<IconReply size={18} />
+<div className="reply-bar-text">
+<div className="reply-quote-name">
+Replying to {String(replyingTo.sender?._id || replyingTo.sender) === String(user.id) ? "yourself" : replyingTo.sender?.name || "message"}
+</div>
+<div className="reply-quote-text">{previewText(replyingTo)}</div>
+</div>
+<button type="button" className="reply-bar-close" onClick={() => setReplyingTo(null)} aria-label="Cancel reply">
+<IconClose size={18} />
+</button>
+</div>
+)}
 {smartReplies.length > 0 && (
 <div className="ai-chip-row">
 {smartReplies.map((reply, index) => (
@@ -259,24 +377,24 @@ onShowReceipts={activeChat.chatType === "group" ? (msg) => setReceiptMessageId(m
 ))}
 </div>
 )}
-{pendingFile && (
-<div className="ai-chip-row" style={{ alignItems: "center" }}>
-<span className="chip">
-{pendingFile.name}
-{uploadProgress === null && (
-<button type="button" onClick={() => setPendingFile(null)}>&times;</button>
-)}
-</span>
-{uploadProgress !== null && (
-<div className="upload-progress" aria-label={`Uploading ${uploadProgress}%`}>
-<div className="upload-progress-fill" style={{ width: `${uploadProgress}%` }} />
+{previews.length > 0 && (
+<div className="composer-previews">
+{previews.map((item, index) => (
+<div key={`${item.file.name}-${index}`} className={`composer-preview ${item.url ? "" : "file"}`}>
+{item.url ? <img src={item.url} alt="" /> : (<><IconFile size={18} /><span>{item.file.name}</span></>)}
+<button type="button" onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== index))} aria-label="Remove">
+<IconClose size={14} />
+</button>
 </div>
+))}
+{previews.length < MAX_FILES && (
+<button type="button" className="composer-preview add" onClick={() => fileInputRef.current?.click()} aria-label="Add more">+</button>
 )}
 </div>
 )}
 {showEmoji && <EmojiPicker onPick={insertEmoji} />}
 <form className="message-input-row" onSubmit={handleSend}>
-<input ref={fileInputRef} type="file" hidden onChange={handleFilePick} />
+<input ref={fileInputRef} type="file" multiple hidden onChange={handleFilePick} />
 <button
 type="button"
 className="attach-btn"
@@ -299,13 +417,14 @@ aria-expanded={showEmoji}
 <textarea
 ref={textareaRef}
 rows={1}
-placeholder={pendingFile ? "Add a caption (optional)" : "Type a message"}
+placeholder={pendingFiles.length ? "Add a caption (optional)" : "Type a message"}
 value={draft}
 onChange={(event) => handleDraftChange(event.target.value)}
 onPaste={handlePaste}
 onKeyDown={(event) => {
-if (event.key === "Escape" && showEmoji) {
-setShowEmoji(false);
+if (event.key === "Escape") {
+if (showEmoji) setShowEmoji(false);
+else if (replyingTo) setReplyingTo(null);
 return;
 }
 if (event.key === "Enter" && !event.shiftKey) {
@@ -317,7 +436,7 @@ handleSend(event);
 <button
 type="submit"
 className="send-btn"
-disabled={sending || (!draft.trim() && !pendingFile)}
+disabled={!draft.trim() && pendingFiles.length === 0}
 // Tapping a button naturally moves focus to it, which is what
 // closes the on-screen keyboard on mobile. Preventing the
 // default on pointerdown keeps focus on the textarea throughout

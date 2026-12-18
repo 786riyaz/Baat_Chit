@@ -3,6 +3,7 @@ import { ToastProvider } from "../hooks/useToast";
 import { AuthProvider } from "../hooks/useAuth";
 import { ThemeProvider } from "../hooks/useTheme";
 import PushNotifier from "../components/common/PushNotifier";
+import PwaUpdater from "../components/common/PwaUpdater";
 export const metadata = {
 title: "Chat",
 description: "Real-time chat",
@@ -27,7 +28,7 @@ export const viewport = {
 width: "device-width",
 initialScale: 1,
 viewportFit: "cover",
-themeColor: "#14232b",
+themeColor: "#111b21",
 interactiveWidget: "resizes-content"
 };
 // Runs before React hydrates, so the correct theme is set on <html> before
@@ -40,20 +41,17 @@ try {
 var stored = window.localStorage.getItem("chatapp_theme");
 var theme = stored === "light" ? "light" : "dark";
 document.documentElement.setAttribute("data-theme", theme);
+var bg = JSON.parse(window.localStorage.getItem("chatapp_chat_bg") || "null");
+if (bg && bg.id !== "whatsapp") {
+document.documentElement.style.setProperty("--chat-bg-dark", bg.dark);
+document.documentElement.style.setProperty("--chat-bg-light", bg.light);
+}
 var m = document.querySelector('meta[name="theme-color"]');
-if (m) m.setAttribute("content", theme === "light" ? "#ffffff" : "#14232b");
+if (m) m.setAttribute("content", theme === "light" ? "#ffffff" : "#111b21");
 } catch (e) {
 document.documentElement.setAttribute("data-theme", "dark");
 }
 })();
-`;
-// Registers the PWA service worker (production only, after page load).
-const SW_REGISTER_SCRIPT = `
-if ("serviceWorker" in navigator) {
-window.addEventListener("load", function () {
-navigator.serviceWorker.register("/sw.js").catch(function () {});
-});
-}
 `;
 export default function RootLayout({ children }) {
 return (
@@ -76,9 +74,7 @@ rel="stylesheet"
 </AuthProvider>
 </ToastProvider>
 </ThemeProvider>
-{process.env.NODE_ENV === "production" && (
-<script dangerouslySetInnerHTML={{ __html: SW_REGISTER_SCRIPT }} />
-)}
+<PwaUpdater />
 </body>
 </html>
 );

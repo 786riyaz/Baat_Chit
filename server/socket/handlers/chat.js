@@ -5,6 +5,7 @@ const { normalizeEmail, createPersonalRoomId } = require("../../utils/room");
 const { loadRoomPage } = require("../../services/messageHistoryService");
 const { markDelivered, markRoomRead } = require("./receipts");
 const { notifyNewMessage } = require("../../services/pushService");
+const { REPLY_POPULATE, resolveReplyTo } = require("../../utils/replies");
 const {
 canSendMessage,
 consumeTrialMessageIfNeeded,
@@ -81,9 +82,10 @@ message: "You are not allowed to join this group"
 validatedRoomId = group.roomId;
 }
 const previousRoom = socket.data.currentRoom;
-if (previousRoom && previousRoom !== validatedRoomId) {
-socket.leave(previousRoom);
-}
+// Deliberately NOT leaving the previous room: every room stays joined for the
+// whole connection (see presence.js) so messages, delivery ticks and unread
+// badges keep working for chats that are not currently open. Leaving here
+// meant switching chats silently broke delivery for the one you left.
 socket.join(validatedRoomId);
 socket.data.currentRoom = validatedRoomId;
 socket.data.currentChatType = chatType;
@@ -180,9 +182,12 @@ chatType,
 roomId,
 groupId: groupId || null,
 sender: socket.data.user.userId,
-text
+text,
+replyTo: await resolveReplyTo(roomId, payload.replyTo)
 });
+const clientId = typeof payload.clientId === "string" ? payload.clientId.slice(0, 64) : null;
 await message.populate("sender", "name email");
+await message.populate(REPLY_POPULATE);
 // For a personal chat this may be the very first message ever between
 // these two users - the recipient's socket won't be joined to this
 // brand-new room yet unless we join it now, so make sure it is before
@@ -190,7 +195,8 @@ await message.populate("sender", "name email");
 if (chatType === "personal" && otherUserId) {
 await io.in(`user:${otherUserId}`).socketsJoin(roomId);
 }
-io.to(roomId).emit("new_message", message);
+// clientId lets the sender swap its optimistic "pending" bubble for this one.
+io.to(roomId).emit("new_message", { ...message.toJSON(), clientId });
 notifyNewMessage(message).catch((error) => console.error("Push notify error:", error.message));
 await markDelivered(io, message);
 await consumeTrialMessageIfNeeded(sender);
@@ -199,7 +205,7 @@ const trial = trialSummary(sender);
 io.to(`user:${sender._id}`).emit("trial_update", trial);
 respond(callback, {
 success: true,
-message,
+message: { ...message.toJSON(), clientId },
 trial
 });
 } catch (error) {

@@ -17,8 +17,11 @@ key: { type: String, default: null },
 url: { type: String, default: null },
 originalName: { type: String, default: null },
 mimeType: { type: String, default: null },
-size: { type: Number, default: null }
+size: { type: Number, default: null },
+provider: { type: String, enum: ["s3", "cloudinary"], default: "s3" },
+resourceType: { type: String, default: null }
 },
+albumId: { type: String, default: null },
 originalCreatedAt: { type: Date, required: true, index: true },
 originalUpdatedAt: { type: Date, required: true },
 archivedAt: { type: Date, default: Date.now, index: true }
