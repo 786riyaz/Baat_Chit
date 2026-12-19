@@ -18,7 +18,9 @@ let detail = "";
 try {
 detail = (await response.json()).message || "";
 } catch {}
-throw new Error(`Brevo ${response.status}${detail ? `: ${detail}` : ""}`);
+const error = new Error(`Brevo ${response.status}${detail ? `: ${detail}` : ""}`);
+error.status = response.status;
+throw error;
 }
 return response;
 } finally {
@@ -38,8 +40,15 @@ htmlContent: html
 // Used once at startup so the logs say right away whether mail can work.
 async function verifyMailSetup() {
 if (getMailProvider() === "brevo") {
+try {
 await brevoRequest("/account", "GET");
 return "Brevo API key accepted";
+} catch (error) {
+// A key limited to sending e-mail is refused on /account (403) but sends
+// fine - only 401 means the key itself is wrong.
+if (error.status === 403) return "Brevo API key active (restricted to sending) - OK";
+throw error;
+}
 }
 await getTransporter().verify();
 return "SMTP connection OK";
