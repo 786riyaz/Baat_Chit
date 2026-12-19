@@ -20,7 +20,7 @@ const createAdminStorageRoutes = require("./server/routes/adminStorageRoutes");
 const { REPLY_POPULATE, resolveReplyTo } = require("./server/utils/replies");
 const { markDelivered } = require("./server/socket/handlers/receipts");
 const { sendPasswordResetEmail } = require("./server/services/mailService");
-const { isMailConfigured } = require("./server/config/mail");
+const { isMailConfigured, getTransporter } = require("./server/config/mail");
 const { createRateLimiter } = require("./server/utils/rateLimiter");
 const Message = require("./server/models/Message");
 const ArchivedChat = require("./server/models/ArchivedChat");
@@ -229,7 +229,7 @@ message: `Too many reset requests. Please try again in ${Math.ceil(retryAfterMs 
 });
 }
 if (!isMailConfigured()) {
-console.error("Forgot-password requested but SMTP is not configured.");
+console.error("Forgot-password requested but SMTP is not configured (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS).");
 return res.json(genericResponse);
 }
 const user = await User.findOne({ email });
@@ -1620,6 +1620,16 @@ console.log("MongoDB connected successfully");
 User.updateMany({ isOnline: true }, { $set: { isOnline: false, lastSeen: new Date() } })
 .catch((error) => console.error("Presence reset failed:", error.message));
 startArchiveJob();
+// One-time mail check at startup so the Render logs show immediately whether
+// SMTP can connect (instead of failing silently on the first reset request).
+if (isMailConfigured()) {
+getTransporter()
+.verify()
+.then(() => console.log("[Mail] SMTP connection OK"))
+.catch((error) => console.error("[Mail] SMTP check FAILED:", error.code || "", error.message));
+} else {
+console.error("[Mail] SMTP is NOT configured - missing one of SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS");
+}
 })
 .catch((error) =>
 console.error("MongoDB connection error:", error.message),
