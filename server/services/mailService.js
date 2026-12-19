@@ -1,4 +1,49 @@
-const { getTransporter } = require("../config/mail");
+const { getTransporter, getMailProvider, isMailConfigured } = require("../config/mail");
+function parseFrom(from) {
+const match = String(from || "").match(/^\s*(?:"?([^"<]*)"?\s*)?<([^>]+)>\s*$/);
+return match ? { name: (match[1] || "").trim(), email: match[2].trim() } : { name: "", email: String(from || "").trim() };
+}
+async function brevoRequest(path, method, body) {
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 15000);
+try {
+const response = await fetch(`https://api.brevo.com/v3${path}`, {
+method,
+headers: { "api-key": process.env.BREVO_API_KEY, "Content-Type": "application/json", Accept: "application/json" },
+body: body ? JSON.stringify(body) : undefined,
+signal: controller.signal
+});
+if (!response.ok) {
+let detail = "";
+try {
+detail = (await response.json()).message || "";
+} catch {}
+throw new Error(`Brevo ${response.status}${detail ? `: ${detail}` : ""}`);
+}
+return response;
+} finally {
+clearTimeout(timer);
+}
+}
+async function sendViaBrevo({ from, to, subject, text, html }) {
+const sender = parseFrom(from);
+await brevoRequest("/smtp/email", "POST", {
+sender: { name: sender.name || "Baat-Chit", email: sender.email },
+to: [{ email: to }],
+subject,
+textContent: text,
+htmlContent: html
+});
+}
+// Used once at startup so the logs say right away whether mail can work.
+async function verifyMailSetup() {
+if (getMailProvider() === "brevo") {
+await brevoRequest("/account", "GET");
+return "Brevo API key accepted";
+}
+await getTransporter().verify();
+return "SMTP connection OK";
+}
 // Adds a plain-language hint when the SMTP connection can't even be opened.
 function explainMailError(error) {
 if (/ETIMEDOUT|ECONNREFUSED|ECONNECTION|timeout/i.test(`${error.code} ${error.message}`)) {
@@ -12,7 +57,7 @@ return String(value || "").replace(/[&<>"']/g, (char) => (
 ));
 }
 async function sendPasswordResetEmail({ to, name, resetUrl, expiryMinutes }) {
-const transporter = getTransporter();
+const transporter = getMailProvider() === "brevo" ? null : getTransporter();
 const from = process.env.EMAIL_FROM || process.env.SMTP_USER;
 const safeName = escapeHtml(name || "there");
 const text = [
@@ -31,6 +76,9 @@ const html = `
 <p>If you did not request this, you can safely ignore this email - your password will not be changed.</p>
 `.trim();
 try {
+if (getMailProvider() === "brevo") {
+return await sendViaBrevo({ from, to, subject: "Reset your password", text, html });
+}
 return await transporter.sendMail({
 from,
 to,
@@ -42,4 +90,4 @@ html
 throw explainMailError(error);
 }
 }
-module.exports = { sendPasswordResetEmail };
+module.exports = { sendPasswordResetEmail, verifyMailSetup };

@@ -75,3 +75,5 @@ sync: false
 sync: false
 - key: CLOUDINARY_API_SECRET
 sync: false
+- key: BREVO_API_KEY
+sync: false

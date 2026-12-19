@@ -1,6 +1,6 @@
 const nodemailer = require("nodemailer");
 let cachedTransporter = null;
-function isMailConfigured() {
+function isSmtpConfigured() {
 return Boolean(
 process.env.SMTP_HOST &&
 process.env.SMTP_PORT &&
@@ -8,8 +8,20 @@ process.env.SMTP_USER &&
 process.env.SMTP_PASS
 );
 }
+// Render's free instances block outbound SMTP, so mail goes through Brevo's
+// HTTPS API whenever BREVO_API_KEY is set. Otherwise the SMTP settings are
+// used exactly as before (fine locally).
+function getMailProvider() {
+const forced = String(process.env.EMAIL_PROVIDER || "").toLowerCase();
+if (forced === "brevo" || forced === "smtp") return forced;
+return process.env.BREVO_API_KEY ? "brevo" : "smtp";
+}
+function isMailConfigured() {
+if (getMailProvider() === "brevo") return Boolean(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
+return isSmtpConfigured();
+}
 function getTransporter() {
-if (!isMailConfigured()) {
+if (!isSmtpConfigured()) {
 throw new Error(
 "SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS."
 );
@@ -31,4 +43,4 @@ pass: process.env.SMTP_PASS
 });
 return cachedTransporter;
 }
-module.exports = { getTransporter, isMailConfigured };
+module.exports = { getTransporter, isMailConfigured, getMailProvider };
