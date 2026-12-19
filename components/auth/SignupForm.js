@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signup } from "../../services/auth";
+import PasswordInput from "../common/PasswordInput";
 export default function SignupForm() {
 const [form, setForm] = useState({ name: "", email: "", phone: "", password: "" });
 const [error, setError] = useState("");
@@ -68,9 +69,8 @@ required
 </div>
 <div className="field">
 <label htmlFor="password">Password</label>
-<input
+<PasswordInput
 id="password"
-type="password"
 value={form.password}
 onChange={(event) => updateField("password", event.target.value)}
 autoComplete="new-password"

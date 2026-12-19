@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useToast } from "../../hooks/useToast";
 import { updateProfile } from "../../services/auth";
+import PasswordInput from "../common/PasswordInput";
 export default function PasswordForm({ onUpdated }) {
 const { showToast } = useToast();
 const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -33,9 +34,8 @@ return (
 <form onSubmit={handleSubmit}>
 <div className="field">
 <label htmlFor="currentPassword">Current password</label>
-<input
+<PasswordInput
 id="currentPassword"
-type="password"
 value={form.currentPassword}
 onChange={(event) => setForm((prev) => ({ ...prev, currentPassword: event.target.value }))}
 autoComplete="current-password"
@@ -44,9 +44,8 @@ required
 </div>
 <div className="field">
 <label htmlFor="newPassword">New password</label>
-<input
+<PasswordInput
 id="newPassword"
-type="password"
 value={form.newPassword}
 onChange={(event) => setForm((prev) => ({ ...prev, newPassword: event.target.value }))}
 autoComplete="new-password"
@@ -56,9 +55,8 @@ required
 </div>
 <div className="field">
 <label htmlFor="confirmPassword">Confirm new password</label>
-<input
+<PasswordInput
 id="confirmPassword"
-type="password"
 value={form.confirmPassword}
 onChange={(event) => setForm((prev) => ({ ...prev, confirmPassword: event.target.value }))}
 autoComplete="new-password"

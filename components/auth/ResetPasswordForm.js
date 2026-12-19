@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { resetPassword } from "../../services/auth";
+import PasswordInput from "../common/PasswordInput";
 export default function ResetPasswordForm() {
 const searchParams = useSearchParams();
 const token = searchParams.get("token") || "";
@@ -45,9 +46,8 @@ return (
 <form onSubmit={handleSubmit}>
 <div className="field">
 <label htmlFor="password">New password</label>
-<input
+<PasswordInput
 id="password"
-type="password"
 value={password}
 onChange={(event) => setPassword(event.target.value)}
 autoComplete="new-password"
@@ -57,9 +57,8 @@ required
 </div>
 <div className="field">
 <label htmlFor="confirmPassword">Confirm new password</label>
-<input
+<PasswordInput
 id="confirmPassword"
-type="password"
 value={confirmPassword}
 onChange={(event) => setConfirmPassword(event.target.value)}
 autoComplete="new-password"
